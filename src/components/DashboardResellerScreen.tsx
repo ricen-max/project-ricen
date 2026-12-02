@@ -32,7 +32,7 @@ interface DashboardResellerScreenProps {
     deliveryMethod: DeliveryMethodType;
     gamepassCheck?: GamepassCheckResult;
     paymentChannel: TripayChannel;
-  }) => { ok: boolean; error?: string; order?: RobuxOrder };
+  }) => Promise<{ ok: boolean; error?: string; order?: RobuxOrder }>;
   onDepositSaldo: (amount: number, channel: string) => void;
   onNavigate: (screen: ActiveScreen) => void;
   onLogout: () => void;
@@ -144,7 +144,7 @@ export function DashboardResellerScreen({
     setGamepassCheck(check.result);
   };
 
-  const handleInstantOrderSubmit = (e: FormEvent) => {
+  const handleInstantOrderSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!activePkg) return;
     setOrderFeedback(null);
@@ -176,7 +176,7 @@ export function DashboardResellerScreen({
       setGamepassCheck(verifiedGp);
     }
 
-    const res = onCreateOrder({
+    const res = await onCreateOrder({
       packageId: activePkg.id,
       robloxCheck: verifiedUser,
       deliveryMethod,

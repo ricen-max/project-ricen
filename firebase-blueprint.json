@@ -1,0 +1,502 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil akun pengguna Ricen Pedia (Pelanggan, Reseller, atau Admin) yang tersinkronisasi dengan Firebase Auth.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID atau ID pengguna."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Nama lengkap pengguna atau nama toko reseller."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Alamat email terverifikasi pengguna."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["pelanggan", "reseller", "admin"],
+          "description": "Peran akses pengguna."
+        },
+        "resellerLevel": {
+          "type": "string",
+          "enum": ["Silver", "Gold"],
+          "description": "Level kemitraan reseller."
+        },
+        "resellerStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Status konfirmasi pendaftaran mitra reseller oleh admin."
+        },
+        "balance": {
+          "type": "number",
+          "description": "Saldo dompet IDR reseller."
+        },
+        "tierLabel": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Label status keanggotaan yang ditampilkan di UI."
+        },
+        "joinedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Tanggal bergabung yang ditampilkan."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Status keaktifan akun."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat akun dibuat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat profil diperbarui."
+        }
+      },
+      "required": ["id", "name", "email", "role", "balance", "tierLabel", "joinedAt", "active", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Dokumen penanda hak akses Administrator terverifikasi.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "RobuxPackage": {
+      "title": "RobuxPackage",
+      "description": "Paket nominal top-up Robux khusus Roblox dengan harga Publik, Silver, dan Gold.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "robuxAmount": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Paket Hemat", "Paket Populer", "Paket Sultan"]
+        },
+        "basePrice": {
+          "type": "number"
+        },
+        "silverPrice": {
+          "type": "number"
+        },
+        "goldPrice": {
+          "type": "number"
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "robuxAmount", "category", "basePrice", "silverPrice", "goldPrice", "description", "available"]
+    },
+    "RobuxSource": {
+      "title": "RobuxSource",
+      "description": "Grup komunitas Roblox penyedia saldo stok Robux untuk Group Payout.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "groupId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[0-9]+$"
+        },
+        "balanceRobux": {
+          "type": "number"
+        },
+        "lowThresholdRobux": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "groupName", "groupId", "balanceRobux", "lowThresholdRobux"]
+    },
+    "VoucherCode": {
+      "title": "VoucherCode",
+      "description": "Kode promo diskon nominal atau persentase untuk transaksi Robux.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "discountType": {
+          "type": "string",
+          "enum": ["nominal", "percent"]
+        },
+        "discountValue": {
+          "type": "number"
+        },
+        "minOrderRp": {
+          "type": "number"
+        },
+        "quotaRemaining": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "code", "discountType", "discountValue", "minOrderRp", "quotaRemaining", "active"]
+    },
+    "RobuxOrder": {
+      "title": "RobuxOrder",
+      "description": "Pesanan top-up Robux melalui Tripay atau Saldo Dompet Reseller.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAtLabel": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "expiresAt": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "userRole": {
+          "type": "string",
+          "enum": ["pelanggan", "reseller", "admin"]
+        },
+        "robloxUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40
+        },
+        "robloxUserId": {
+          "type": "number"
+        },
+        "robloxDisplayName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "packageId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "packageName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "robuxAmount": {
+          "type": "number"
+        },
+        "deliveryMethod": {
+          "type": "string",
+          "enum": ["payout_komunitas", "gamepass", "via_username"]
+        },
+        "gamepassCheck": {
+          "type": "object",
+          "description": "Detail verifikasi Gamepass (gamepassUrl, gamepassId, requiredGrossRobux, detectedPriceRobux, verified)."
+        },
+        "paymentChannel": {
+          "type": "string",
+          "enum": ["QRIS", "BCA Virtual Account", "BRI Virtual Account", "Mandiri Virtual Account", "Saldo Dompet"]
+        },
+        "tripayReference": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tripayPayCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "voucherCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "discountAmount": {
+          "type": "number"
+        },
+        "subtotalPrice": {
+          "type": "number"
+        },
+        "totalPaid": {
+          "type": "number"
+        },
+        "resellerCommission": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "paid", "processing", "success", "failed", "refunded"]
+        },
+        "deliveryQueueAttempts": {
+          "type": "number"
+        },
+        "maxAttempts": {
+          "type": "number"
+        },
+        "sourceGroupId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "deliveryNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "complaint": {
+          "type": "object",
+          "description": "Data komplain pelanggan (reason, submittedAt, status)."
+        }
+      },
+      "required": [
+        "id",
+        "createdAt",
+        "expiresAt",
+        "userId",
+        "userName",
+        "userRole",
+        "robloxUsername",
+        "robloxUserId",
+        "robloxDisplayName",
+        "packageId",
+        "packageName",
+        "robuxAmount",
+        "deliveryMethod",
+        "paymentChannel",
+        "tripayReference",
+        "tripayPayCode",
+        "discountAmount",
+        "subtotalPrice",
+        "totalPaid",
+        "resellerCommission",
+        "status",
+        "deliveryQueueAttempts",
+        "maxAttempts",
+        "deliveryNote"
+      ]
+    },
+    "WalletMutation": {
+      "title": "WalletMutation",
+      "description": "Mutasi saldo dompet Reseller (Deposit, Order Saldo, Komisi, Refund).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAtLabel": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Deposit", "Order Saldo", "Komisi", "Refund"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "amount": {
+          "type": "number"
+        },
+        "balanceAfter": {
+          "type": "number"
+        },
+        "channel": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "createdAt", "userId", "type", "description", "amount", "balanceAfter", "channel"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Catatan audit aktivitas sistem dan administrator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "timestampLabel": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "actorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actor": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "target": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 400
+        }
+      },
+      "required": ["id", "timestamp", "actorId", "actor", "action", "target", "detail"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Konfigurasi status inisialisasi data awal Firestore.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean"
+        },
+        "seededAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seeded", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna yang berisi PII email & saldo; hanya dapat dibaca pemilik atau admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Daftar UID administrator terotorisasi."
+    },
+    "/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/RobuxPackage" },
+      "description": "Katalog nominal paket Robux publik; dapat dibaca publik, dikelola oleh admin."
+    },
+    "/robuxSources/{sourceId}": {
+      "schema": { "$ref": "#/entities/RobuxSource" },
+      "description": "Stok Robux grup komunitas; hanya dapat diakses admin."
+    },
+    "/vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/VoucherCode" },
+      "description": "Kode voucher promo; voucher aktif dapat diverifikasi pengguna, seluruh manajemen oleh admin."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/RobuxOrder" },
+      "description": "Transaksi pesanan Robux milik pelanggan/reseller."
+    },
+    "/mutations/{mutationId}": {
+      "schema": { "$ref": "#/entities/WalletMutation" },
+      "description": "Riwayat mutasi dompet reseller."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Log audit sistem yang hanya dapat dibaca admin dan bersifat append-only."
+    },
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Status seed database awal."
+    }
+  }
+}

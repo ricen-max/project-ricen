@@ -27,7 +27,7 @@ export interface UserAccount {
   id: string;
   name: string;
   email: string;
-  password: string;
+  password?: string;
   role: UserRole;
   resellerLevel?: ResellerLevel;
   resellerStatus?: 'pending' | 'approved' | 'rejected';
@@ -136,6 +136,7 @@ export interface WalletMutation {
 export interface AuditLogEntry {
   id: string;
   timestamp: string;
+  actorId?: string;
   actor: string;
   action: string;
   target: string;

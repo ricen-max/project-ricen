@@ -37,7 +37,8 @@ interface KatalogProdukScreenProps {
     gamepassCheck?: GamepassCheckResult;
     voucherCode?: string;
     paymentChannel: TripayChannel;
-  }) => { ok: boolean; error?: string; order?: RobuxOrder };
+  }) => Promise<{ ok: boolean; error?: string; order?: RobuxOrder }>;
+  onQuickGoogleSignIn: () => Promise<{ ok: boolean; error?: string }>;
   onSimulateTripayWebhook: (orderId: string) => void;
   onSubmitComplaint: (orderId: string, reason: string) => void;
   onNavigate: (screen: ActiveScreen) => void;
@@ -77,6 +78,7 @@ export function KatalogProdukScreen({
   orders,
   vouchers,
   onCreateOrder,
+  onQuickGoogleSignIn,
   onSimulateTripayWebhook,
   onSubmitComplaint,
   onNavigate,
@@ -241,10 +243,22 @@ export function KatalogProdukScreen({
   }, [appliedVoucher, checkoutPkg, checkoutSubtotal]);
   const checkoutTotal = Math.max(0, checkoutSubtotal - checkoutDiscount);
 
-  const handleCheckoutSubmit = (e: FormEvent) => {
+  const [checkoutSubmitting, setCheckoutSubmitting] = useState(false);
+
+  const handleCheckoutSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!checkoutPkg) return;
+    if (!checkoutPkg || checkoutSubmitting) return;
     setCheckoutError(null);
+
+    if (!currentUser) {
+      setCheckoutSubmitting(true);
+      const authRes = await onQuickGoogleSignIn();
+      setCheckoutSubmitting(false);
+      if (!authRes.ok) {
+        setCheckoutError(authRes.error ?? 'Silakan masuk dengan Google terlebih dahulu untuk membuat invoice.');
+      }
+      return;
+    }
 
     let activeCheck = checkoutRobloxCheck;
     if (!activeCheck || activeCheck.username.toLowerCase() !== checkoutUsername.trim().toLowerCase()) {
@@ -269,23 +283,28 @@ export function KatalogProdukScreen({
       }
     }
 
-    const res = onCreateOrder({
-      packageId: checkoutPkg.id,
-      robloxCheck: activeCheck,
-      deliveryMethod,
-      gamepassCheck: verifiedGp,
-      voucherCode: appliedVoucher?.code,
-      paymentChannel,
-    });
+    setCheckoutSubmitting(true);
+    try {
+      const res = await onCreateOrder({
+        packageId: checkoutPkg.id,
+        robloxCheck: activeCheck,
+        deliveryMethod,
+        gamepassCheck: verifiedGp,
+        voucherCode: appliedVoucher?.code,
+        paymentChannel,
+      });
 
-    if (!res.ok || !res.order) {
-      setCheckoutError(res.error ?? 'Gagal membuat pesanan Robux.');
-      return;
+      if (!res.ok || !res.order) {
+        setCheckoutError(res.error ?? 'Gagal membuat pesanan Robux.');
+        return;
+      }
+
+      setCheckoutPkg(null);
+      setActiveInvoiceId(res.order.id);
+      setActiveTab('cek-pesanan');
+    } finally {
+      setCheckoutSubmitting(false);
     }
-
-    setCheckoutPkg(null);
-    setActiveInvoiceId(res.order.id);
-    setActiveTab('cek-pesanan');
   };
 
   const handleCopy = (val: string) => {
@@ -890,6 +909,28 @@ export function KatalogProdukScreen({
                   />
                 </div>
 
+                {!currentUser ? (
+                  <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
+                    <span className="material-symbols-outlined text-[40px] text-light-primary" aria-hidden="true">
+                      receipt_long
+                    </span>
+                    <div className="max-w-md flex flex-col gap-1">
+                      <h2 className="font-headline text-title-lg text-light-on-surface">
+                        Masuk untuk Melihat Pesanan Anda
+                      </h2>
+                      <p className="font-body text-body-md text-light-on-surface-variant">
+                        Demi keamanan transaksi dan kode pembayaran Tripay Anda, masuk dengan akun Google untuk melacak status pesanan secara real-time.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void onQuickGoogleSignIn()}
+                      className="px-5 py-2.5 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg cursor-pointer"
+                    >
+                      Masuk dengan Google
+                    </button>
+                  </div>
+                ) : (
                 <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
@@ -956,6 +997,7 @@ export function KatalogProdukScreen({
                     </table>
                   </div>
                 </div>
+                )}
               </>
             )}
           </section>
@@ -1266,9 +1308,14 @@ export function KatalogProdukScreen({
                 </div>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 min-h-11 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg whitespace-nowrap cursor-pointer transition-colors"
+                  disabled={checkoutSubmitting}
+                  className="px-6 py-2.5 min-h-11 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 font-label text-label-lg whitespace-nowrap cursor-pointer transition-colors"
                 >
-                  Buat Invoice &amp; Pesan Robux
+                  {checkoutSubmitting
+                    ? 'Memproses...'
+                    : currentUser
+                      ? 'Buat Invoice & Pesan Robux'
+                      : 'Masuk Google & Buat Invoice'}
                 </button>
               </div>
             </form>

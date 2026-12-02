@@ -1,0 +1,421 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Hardened Global Primitives
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'cenricen53@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'email', 'role', 'balance', 'tierLabel', 'joinedAt', 'active', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'email', 'role', 'resellerLevel', 'resellerStatus',
+          'balance', 'tierLabel', 'joinedAt', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role in ['pelanggan', 'reseller', 'admin'] &&
+        (!('resellerLevel' in data) || data.resellerLevel in ['Silver', 'Gold']) &&
+        (!('resellerStatus' in data) || data.resellerStatus in ['pending', 'approved', 'rejected']) &&
+        data.balance is number && data.balance >= 0 && data.balance <= 1000000000 &&
+        data.tierLabel is string && data.tierLabel.size() >= 2 && data.tierLabel.size() <= 64 &&
+        data.joinedAt is string && data.joinedAt.size() >= 4 && data.joinedAt.size() <= 40 &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPackage(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'robuxAmount', 'category', 'basePrice', 'silverPrice', 'goldPrice', 'description', 'available'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'robuxAmount', 'category', 'basePrice', 'silverPrice', 'goldPrice',
+          'imageUrl', 'description', 'available', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 80 &&
+        data.robuxAmount is number && data.robuxAmount >= 1 && data.robuxAmount <= 1000000 &&
+        data.category in ['Paket Hemat', 'Paket Populer', 'Paket Sultan'] &&
+        data.basePrice is number && data.basePrice >= 0 &&
+        data.silverPrice is number && data.silverPrice >= 0 &&
+        data.goldPrice is number && data.goldPrice >= 0 &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300)) &&
+        data.description is string && data.description.size() <= 300 &&
+        data.available is bool &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidRobuxSource(data) {
+      return data.keys().hasAll(['id', 'groupName', 'groupId', 'balanceRobux', 'lowThresholdRobux']) &&
+        data.keys().hasOnly(['id', 'groupName', 'groupId', 'balanceRobux', 'lowThresholdRobux', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.groupName is string && data.groupName.size() >= 2 && data.groupName.size() <= 120 &&
+        data.groupId is string && data.groupId.size() >= 2 && data.groupId.size() <= 32 && data.groupId.matches('^[0-9]+$') &&
+        data.balanceRobux is number && data.balanceRobux >= 0 &&
+        data.lowThresholdRobux is number && data.lowThresholdRobux >= 0 &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidVoucher(data) {
+      return data.keys().hasAll(['id', 'code', 'discountType', 'discountValue', 'minOrderRp', 'quotaRemaining', 'active']) &&
+        data.keys().hasOnly(['id', 'code', 'discountType', 'discountValue', 'minOrderRp', 'quotaRemaining', 'active', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 3 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        data.discountType in ['nominal', 'percent'] &&
+        data.discountValue is number && data.discountValue >= 0 &&
+        data.minOrderRp is number && data.minOrderRp >= 0 &&
+        data.quotaRemaining is number && data.quotaRemaining >= 0 &&
+        data.active is bool &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidGamepassCheck(gp) {
+      return gp is map &&
+        gp.keys().hasAll(['gamepassUrl', 'gamepassId', 'requiredGrossRobux', 'detectedPriceRobux', 'verified']) &&
+        gp.keys().hasOnly(['gamepassUrl', 'gamepassId', 'requiredGrossRobux', 'detectedPriceRobux', 'verified']) &&
+        gp.gamepassUrl is string && gp.gamepassUrl.size() <= 300 &&
+        gp.gamepassId is string && gp.gamepassId.size() <= 32 &&
+        gp.requiredGrossRobux is number && gp.requiredGrossRobux >= 1 &&
+        gp.detectedPriceRobux is number && gp.detectedPriceRobux >= 1 &&
+        gp.verified is bool;
+    }
+
+    function isValidComplaint(cp) {
+      return cp is map &&
+        cp.keys().hasAll(['reason', 'submittedAt', 'status']) &&
+        cp.keys().hasOnly(['reason', 'submittedAt', 'status']) &&
+        cp.reason is string && cp.reason.size() >= 3 && cp.reason.size() <= 500 &&
+        cp.submittedAt is string && cp.submittedAt.size() <= 48 &&
+        cp.status in ['Menunggu Admin', 'Ditangani'];
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'id', 'createdAt', 'expiresAt', 'userId', 'userName', 'userRole',
+          'robloxUsername', 'robloxUserId', 'robloxDisplayName', 'packageId',
+          'packageName', 'robuxAmount', 'deliveryMethod', 'paymentChannel',
+          'tripayReference', 'tripayPayCode', 'discountAmount', 'subtotalPrice',
+          'totalPaid', 'resellerCommission', 'status', 'deliveryQueueAttempts',
+          'maxAttempts', 'deliveryNote'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'createdAt', 'updatedAt', 'createdAtLabel', 'expiresAt', 'userId', 'userName', 'userRole',
+          'robloxUsername', 'robloxUserId', 'robloxDisplayName', 'packageId',
+          'packageName', 'robuxAmount', 'deliveryMethod', 'gamepassCheck', 'paymentChannel',
+          'tripayReference', 'tripayPayCode', 'voucherCode', 'discountAmount', 'subtotalPrice',
+          'totalPaid', 'resellerCommission', 'status', 'deliveryQueueAttempts',
+          'maxAttempts', 'sourceGroupId', 'deliveryNote', 'complaint'
+        ]) &&
+        isValidId(data.id) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+        (!('createdAtLabel' in data) || (data.createdAtLabel is string && data.createdAtLabel.size() <= 48)) &&
+        data.expiresAt is string && data.expiresAt.size() <= 48 &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() <= 120 &&
+        data.userRole in ['pelanggan', 'reseller', 'admin'] &&
+        data.robloxUsername is string && data.robloxUsername.size() >= 3 && data.robloxUsername.size() <= 40 &&
+        data.robloxUserId is number && data.robloxUserId >= 1 &&
+        data.robloxDisplayName is string && data.robloxDisplayName.size() <= 60 &&
+        data.packageId is string && data.packageId.size() <= 64 &&
+        data.packageName is string && data.packageName.size() <= 80 &&
+        data.robuxAmount is number && data.robuxAmount >= 1 &&
+        data.deliveryMethod in ['payout_komunitas', 'gamepass', 'via_username'] &&
+        (!('gamepassCheck' in data) || isValidGamepassCheck(data.gamepassCheck)) &&
+        data.paymentChannel in ['QRIS', 'BCA Virtual Account', 'BRI Virtual Account', 'Mandiri Virtual Account', 'Saldo Dompet'] &&
+        data.tripayReference is string && data.tripayReference.size() <= 64 &&
+        data.tripayPayCode is string && data.tripayPayCode.size() <= 64 &&
+        (!('voucherCode' in data) || (data.voucherCode is string && data.voucherCode.size() <= 32)) &&
+        data.discountAmount is number && data.discountAmount >= 0 &&
+        data.subtotalPrice is number && data.subtotalPrice >= 0 &&
+        data.totalPaid is number && data.totalPaid >= 0 &&
+        data.resellerCommission is number && data.resellerCommission >= 0 &&
+        data.status in ['pending', 'paid', 'processing', 'success', 'failed', 'refunded'] &&
+        data.deliveryQueueAttempts is number && data.deliveryQueueAttempts >= 0 &&
+        data.maxAttempts is number && data.maxAttempts >= 1 &&
+        (!('sourceGroupId' in data) || (data.sourceGroupId is string && data.sourceGroupId.size() <= 32)) &&
+        data.deliveryNote is string && data.deliveryNote.size() <= 300 &&
+        (!('complaint' in data) || isValidComplaint(data.complaint));
+    }
+
+    function isValidMutation(data) {
+      return data.keys().hasAll(['id', 'createdAt', 'userId', 'type', 'description', 'amount', 'balanceAfter', 'channel']) &&
+        data.keys().hasOnly(['id', 'createdAt', 'createdAtLabel', 'userId', 'type', 'description', 'amount', 'balanceAfter', 'channel']) &&
+        isValidId(data.id) &&
+        data.createdAt is timestamp &&
+        (!('createdAtLabel' in data) || (data.createdAtLabel is string && data.createdAtLabel.size() <= 48)) &&
+        isValidId(data.userId) &&
+        data.type in ['Deposit', 'Order Saldo', 'Komisi', 'Refund'] &&
+        data.description is string && data.description.size() <= 240 &&
+        data.amount is number &&
+        data.balanceAfter is number && data.balanceAfter >= 0 &&
+        data.channel is string && data.channel.size() <= 64;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'timestamp', 'actorId', 'actor', 'action', 'target', 'detail']) &&
+        data.keys().hasOnly(['id', 'timestamp', 'timestampLabel', 'actorId', 'actor', 'action', 'target', 'detail']) &&
+        isValidId(data.id) &&
+        data.timestamp is timestamp &&
+        (!('timestampLabel' in data) || (data.timestampLabel is string && data.timestampLabel.size() <= 48)) &&
+        isValidId(data.actorId) &&
+        data.actor is string && data.actor.size() <= 120 &&
+        data.action is string && data.action.size() <= 64 &&
+        data.target is string && data.target.size() <= 128 &&
+        data.detail is string && data.detail.size() <= 400;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // Connectivity probe document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Seed metadata config (Admin only)
+    match /config/{configId} {
+      allow get: if isValidId(configId) && isAdmin();
+      allow create, update: if isValidId(configId) && isAdmin() &&
+        incoming().keys().hasAll(['seeded', 'seededAt']) &&
+        incoming().keys().hasOnly(['seeded', 'seededAt']) &&
+        incoming().seeded is bool &&
+        incoming().seededAt is timestamp;
+    }
+
+    // Admins registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminId) && isAdmin() && isValidAdminMember(incoming());
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // Users (PII Protected: only owner or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() && isValidId(userId) && isValidUserProfile(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(userId) &&
+          incoming().id == userId &&
+          incoming().createdAt == request.time &&
+          incoming().balance == 0 &&
+          (
+            (incoming().role == 'pelanggan' && incoming().active == true && !('resellerStatus' in incoming()) && !('resellerLevel' in incoming())) ||
+            (incoming().role == 'reseller' && incoming().resellerStatus == 'pending' && incoming().resellerLevel == 'Silver' && incoming().active == false)
+          )
+        )
+      );
+
+      allow update: if isVerifiedUser() && isValidId(userId) && isValidUserProfile(incoming()) && (
+        (
+          isAdmin() &&
+          incoming().id == existing().id &&
+          incoming().email == existing().email &&
+          incoming().createdAt == existing().createdAt
+        ) ||
+        (
+          isOwner(userId) &&
+          incoming().id == existing().id &&
+          incoming().email == existing().email &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Action 1: Apply for Reseller Mitra (must wait for admin approval)
+            (
+              existing().role == 'pelanggan' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'resellerStatus', 'resellerLevel', 'tierLabel', 'active', 'updatedAt']) &&
+              incoming().role == 'reseller' &&
+              incoming().resellerStatus == 'pending' &&
+              incoming().resellerLevel == 'Silver' &&
+              incoming().active == false &&
+              incoming().balance == existing().balance
+            ) ||
+            // Action 2: Approved Reseller deposit or instant wallet order balance update
+            (
+              existing().role == 'reseller' &&
+              existing().resellerStatus == 'approved' &&
+              existing().active == true &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt']) &&
+              incoming().role == existing().role &&
+              incoming().resellerStatus == existing().resellerStatus &&
+              incoming().resellerLevel == existing().resellerLevel &&
+              incoming().active == existing().active &&
+              incoming().balance <= existing().balance + 50000000
+            )
+          )
+        )
+      );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Public Storefront Catalog (No PII)
+    match /packages/{packageId} {
+      allow get: if isValidId(packageId);
+      allow list: if true;
+      allow create, update: if isValidId(packageId) && isAdmin() && isValidPackage(incoming());
+      allow delete: if isValidId(packageId) && isAdmin();
+    }
+
+    // Community Robux Sources (Admin only)
+    match /robuxSources/{sourceId} {
+      allow get: if isValidId(sourceId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(sourceId) && isAdmin() && isValidRobuxSource(incoming());
+      allow delete: if isValidId(sourceId) && isAdmin();
+    }
+
+    // Promo Vouchers (Public read active vouchers, Admin full CRUD, Verified user can decrement quota by 1)
+    match /vouchers/{voucherId} {
+      allow get: if isValidId(voucherId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+      allow create: if isValidId(voucherId) && isAdmin() && isValidVoucher(incoming());
+      allow update: if isValidId(voucherId) && isValidVoucher(incoming()) && (
+        isAdmin() ||
+        (
+          isVerifiedUser() &&
+          existing().active == true &&
+          existing().quotaRemaining >= 1 &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['quotaRemaining', 'updatedAt']) &&
+          incoming().quotaRemaining == existing().quotaRemaining - 1 &&
+          incoming().updatedAt == request.time
+        )
+      );
+      allow delete: if isValidId(voucherId) && isAdmin();
+    }
+
+    // Orders (Owner or Admin)
+    match /orders/{orderId} {
+      allow get: if isVerifiedUser() && isValidId(orderId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() && isValidId(orderId) && isValidOrder(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().userId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/packages/$(incoming().packageId)) &&
+          (
+            (incoming().paymentChannel != 'Saldo Dompet' && incoming().status == 'pending') ||
+            (
+              incoming().paymentChannel == 'Saldo Dompet' &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'reseller' &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.resellerStatus == 'approved' &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true &&
+              (incoming().status == 'success' || incoming().status == 'processing')
+            )
+          )
+        )
+      );
+
+      allow update: if isVerifiedUser() && isValidId(orderId) && isValidOrder(incoming()) && (
+        (
+          isAdmin() &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt
+        ) ||
+        (
+          existing().userId == request.auth.uid &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Action 1: Simulate Tripay Webhook (only allowed from 'pending')
+            (
+              existing().status == 'pending' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryQueueAttempts', 'sourceGroupId', 'deliveryNote', 'updatedAt']) &&
+              incoming().status in ['paid', 'processing', 'success']
+            ) ||
+            // Action 2: Submit customer complaint once
+            (
+              !('complaint' in existing()) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['complaint', 'updatedAt']) &&
+              incoming().complaint.status == 'Menunggu Admin'
+            )
+          )
+        )
+      );
+
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // Wallet Mutations (Owner or Admin, immutable for non-admins)
+    match /mutations/{mutationId} {
+      allow get: if isVerifiedUser() && isValidId(mutationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(mutationId) && isValidMutation(incoming()) && (
+        isAdmin() ||
+        (incoming().userId == request.auth.uid && incoming().createdAt == request.time)
+      );
+      allow update, delete: if isValidId(mutationId) && isAdmin();
+    }
+
+    // Audit Logs (Admin read, verified append-only)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(logId) && isValidAuditLog(incoming()) && (
+        isAdmin() ||
+        (incoming().actorId == request.auth.uid && incoming().timestamp == request.time)
+      );
+      allow update, delete: if false;
+    }
+  }
+}

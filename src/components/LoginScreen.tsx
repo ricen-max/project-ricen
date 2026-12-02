@@ -3,129 +3,88 @@ import type { UserAccount } from '../types/ricen';
 import { BrandLogo } from './BrandLogo';
 
 interface LoginScreenProps {
-  users: UserAccount[];
-  onLoginSuccess: (user: UserAccount) => void;
-  onRegisterUser: (payload: {
-    name: string;
-    email: string;
-    password: string;
-    role: 'pelanggan' | 'reseller';
-  }) => { ok: boolean; error?: string; user?: UserAccount; pendingApproval?: boolean };
+  authReady: boolean;
+  currentUser: UserAccount | null;
+  onGoogleLogin: (options?: {
+    asReseller?: boolean;
+    storeName?: string;
+  }) => Promise<{ ok: boolean; error?: string; pendingApproval?: boolean }>;
+  onApplyResellerFromCurrent: (storeName: string) => Promise<{ ok: boolean; error?: string }>;
+  onLogout: () => Promise<void>;
   onBackToCatalog: () => void;
 }
 
-type AuthMode = 'login' | 'register' | 'forgot';
+type AuthMode = 'login' | 'register';
 
 export function LoginScreen({
-  users,
-  onLoginSuccess,
-  onRegisterUser,
+  authReady,
+  currentUser,
+  onGoogleLogin,
+  onApplyResellerFromCurrent,
+  onLogout,
   onBackToCatalog,
 }: LoginScreenProps) {
   const [mode, setMode] = useState<AuthMode>('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [storeName, setStoreName] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
-  // Registration state
-  const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regRole, setRegRole] = useState<'pelanggan' | 'reseller'>('pelanggan');
+  const isPendingReseller =
+    currentUser?.role === 'reseller' && currentUser.resellerStatus === 'pending';
+  const isRejectedReseller =
+    currentUser?.role === 'reseller' && currentUser.resellerStatus === 'rejected';
+  const isInactiveUser = currentUser && !currentUser.active && !isPendingReseller && !isRejectedReseller;
 
-  // Forgot password state
-  const [resetEmail, setResetEmail] = useState('');
-
-  const handleLoginSubmit = (e: FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
-
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!normalizedEmail || !password) {
-      setErrorMsg('Alamat email dan kata sandi wajib diisi.');
-      return;
+    setSubmitting(true);
+    try {
+      const res = await onGoogleLogin();
+      if (!res.ok) {
+        setErrorMsg(res.error ?? 'Gagal masuk dengan akun Google.');
+      } else if (res.pendingApproval) {
+        setInfoMsg(
+          'Pengajuan Mitra Reseller Anda sedang menunggu konfirmasi Admin sebelum dapat mengakses Dashboard Reseller.'
+        );
+      }
+    } finally {
+      setSubmitting(false);
     }
-
-    const matched = users.find((u) => u.email.toLowerCase() === normalizedEmail);
-    if (!matched) {
-      setErrorMsg('Akun dengan email tersebut belum terdaftar. Silakan periksa email Anda atau Daftar Akun.');
-      return;
-    }
-
-    if (matched.password !== password) {
-      setErrorMsg('Kata sandi tidak sesuai. Silakan periksa kembali.');
-      return;
-    }
-
-    if (matched.role === 'reseller' && matched.resellerStatus === 'pending') {
-      setErrorMsg('Pendaftaran Mitra Reseller Anda sedang menunggu konfirmasi Admin.');
-      return;
-    }
-
-    if (matched.role === 'reseller' && matched.resellerStatus === 'rejected') {
-      setErrorMsg('Pengajuan Mitra Reseller Anda ditolak oleh Admin.');
-      return;
-    }
-
-    if (!matched.active) {
-      setErrorMsg('Akun sedang dinonaktifkan oleh administrator.');
-      return;
-    }
-
-    onLoginSuccess(matched);
   };
 
-  const handleRegisterSubmit = (e: FormEvent) => {
+  const handleRegisterResellerSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
 
-    if (!regName.trim() || !regEmail.trim() || regPassword.length < 6) {
-      setErrorMsg('Isi nama lengkap, email valid, dan kata sandi minimal 6 karakter.');
+    const trimmedName = storeName.trim();
+    if (trimmedName.length < 2) {
+      setErrorMsg('Masukkan nama lengkap atau nama toko reseller minimal 2 karakter.');
       return;
     }
 
-    const res = onRegisterUser({
-      name: regName.trim(),
-      email: regEmail.trim(),
-      password: regPassword,
-      role: regRole,
-    });
+    setSubmitting(true);
+    try {
+      const res =
+        currentUser && currentUser.role === 'pelanggan'
+          ? await onApplyResellerFromCurrent(trimmedName)
+          : await onGoogleLogin({ asReseller: true, storeName: trimmedName });
 
-    if (!res.ok) {
-      setErrorMsg(res.error ?? 'Gagal mendaftarkan akun.');
-      return;
-    }
+      if (!res.ok) {
+        setErrorMsg(res.error ?? 'Gagal mengajukan pendaftaran Mitra Reseller.');
+        return;
+      }
 
-    if (res.pendingApproval) {
-      setRegName('');
-      setRegEmail('');
-      setRegPassword('');
-      setRegRole('pelanggan');
+      setStoreName('');
       setMode('login');
       setInfoMsg(
-        'Pendaftaran Mitra Reseller berhasil dikirim! Akun Anda menunggu konfirmasi Admin sebelum dapat digunakan untuk masuk.'
+        'Pendaftaran Mitra Reseller berhasil diajukan! Akun Anda menunggu konfirmasi Admin sebelum dapat digunakan.'
       );
-      return;
+    } finally {
+      setSubmitting(false);
     }
-
-    if (res.user) {
-      onLoginSuccess(res.user);
-    }
-  };
-
-  const handleForgotSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    const exists = users.some((u) => u.email.toLowerCase() === resetEmail.trim().toLowerCase());
-    if (!exists) {
-      setErrorMsg('Email tidak ditemukan pada sistem Ricen Pedia.');
-      return;
-    }
-    setInfoMsg(`Tautan pemulihan kata sandi telah dikirim ke ${resetEmail.trim()}.`);
   };
 
   return (
@@ -151,16 +110,77 @@ export function LoginScreen({
           <div className="flex flex-col items-center text-center gap-gutter-sm">
             <BrandLogo className="w-16 h-16" />
             <h1 id="login-heading" className="font-headline text-headline-md text-light-on-surface">
-              {mode === 'login' && 'Masuk ke Ricen Pedia'}
-              {mode === 'register' && 'Daftar Akun Ricen Pedia'}
-              {mode === 'forgot' && 'Pulihkan Kata Sandi'}
+              {mode === 'login' ? 'Masuk ke Ricen Pedia' : 'Daftar Mitra Reseller'}
             </h1>
             <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-              {mode === 'login' && 'Masuk menggunakan email dan kata sandi akun Pelanggan, Reseller, atau Admin.'}
-              {mode === 'register' && 'Buat akun baru untuk top-up Robux atau mengajukan kemitraan reseller.'}
-              {mode === 'forgot' && 'Masukkan alamat email terdaftar untuk menerima instruksi pemulihan.'}
+              {mode === 'login'
+                ? 'Masuk dengan akun Google terverifikasi untuk checkout Robux, kelola dompet Reseller, atau akses Dashboard Admin.'
+                : 'Ajukan kemitraan reseller harga grosir Silver & Gold. Memerlukan konfirmasi Admin sebelum aktif.'}
             </p>
           </div>
+
+          {isPendingReseller && (
+            <div
+              role="status"
+              className="rounded-md bg-warning-container text-on-warning-container px-gutter-md py-gutter-sm text-body-md flex flex-col gap-2"
+            >
+              <div className="flex items-start gap-gutter-sm">
+                <span className="material-symbols-outlined text-[18px] mt-0.5 shrink-0" aria-hidden="true">
+                  hourglass_top
+                </span>
+                <div>
+                  <p className="font-label text-label-md">Menunggu Konfirmasi Admin</p>
+                  <p className="text-label-sm">
+                    Pengajuan Mitra Reseller untuk <span className="font-label">{currentUser.name}</span> ({currentUser.email}) sedang ditinjau Admin.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                className="self-start text-label-md font-label underline cursor-pointer"
+              >
+                Keluar / Ganti Akun Google
+              </button>
+            </div>
+          )}
+
+          {isRejectedReseller && (
+            <div
+              role="alert"
+              className="rounded-md bg-light-error-container text-light-on-error-container px-gutter-md py-gutter-sm text-body-md flex flex-col gap-2"
+            >
+              <div className="flex items-start gap-gutter-sm">
+                <span className="material-symbols-outlined text-[18px] mt-0.5 shrink-0" aria-hidden="true">
+                  error
+                </span>
+                <span>Pengajuan Mitra Reseller untuk akun {currentUser.email} ditolak oleh Admin.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                className="self-start text-label-md font-label underline cursor-pointer"
+              >
+                Keluar Akun Google
+              </button>
+            </div>
+          )}
+
+          {isInactiveUser && (
+            <div
+              role="alert"
+              className="rounded-md bg-light-error-container text-light-on-error-container px-gutter-md py-gutter-sm text-body-md flex flex-col gap-2"
+            >
+              <span>Akun sedang dinonaktifkan oleh administrator.</span>
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                className="self-start text-label-md font-label underline cursor-pointer"
+              >
+                Keluar Akun Google
+              </button>
+            </div>
+          )}
 
           {errorMsg && (
             <div
@@ -186,198 +206,77 @@ export function LoginScreen({
             </div>
           )}
 
-          {mode === 'login' && (
-            <form onSubmit={handleLoginSubmit} className="flex flex-col gap-gutter-md" noValidate>
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-md text-light-on-surface">Alamat Email</span>
-                <div className="relative flex items-center">
-                  <span
-                    className="material-symbols-outlined text-light-outline text-[20px] absolute left-gutter-md pointer-events-none"
-                    aria-hidden="true"
-                  >
-                    mail
-                  </span>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nama@email.com"
-                    autoComplete="email"
-                    className="w-full min-h-10 pl-11 pr-gutter-md py-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
-                  />
-                </div>
-              </label>
-
-              <label className="flex flex-col gap-gutter-xs">
-                <div className="flex items-center justify-between gap-gutter-sm">
-                  <span className="font-label text-label-md text-light-on-surface">Kata Sandi</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setInfoMsg(null);
-                      setResetEmail(email);
-                      setMode('forgot');
-                    }}
-                    className="font-label text-label-md text-light-primary hover:underline cursor-pointer"
-                  >
-                    Lupa kata sandi?
-                  </button>
-                </div>
-                <div className="relative flex items-center">
-                  <span
-                    className="material-symbols-outlined text-light-outline text-[20px] absolute left-gutter-md pointer-events-none"
-                    aria-hidden="true"
-                  >
-                    lock
-                  </span>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Masukkan kata sandi"
-                    autoComplete="current-password"
-                    className="w-full min-h-10 pl-11 pr-11 py-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                    className="absolute right-3 text-light-outline hover:text-light-on-surface cursor-pointer p-1"
-                  >
-                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      {showPassword ? 'visibility_off' : 'visibility'}
-                    </span>
-                  </button>
-                </div>
-              </label>
-
-              <button
-                type="submit"
-                className="w-full inline-flex items-center justify-center gap-gutter-sm bg-light-primary text-light-on-primary hover:bg-light-primary-container px-gutter-lg py-gutter-sm min-h-10 rounded-md transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
-              >
-                <span className="font-label text-label-lg whitespace-nowrap">Masuk Sekarang</span>
-              </button>
-            </form>
-          )}
-
-          {mode === 'register' && (
-            <form onSubmit={handleRegisterSubmit} className="flex flex-col gap-gutter-md" noValidate>
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-md text-light-on-surface">Nama Lengkap / Toko</span>
-                <input
-                  type="text"
-                  value={regName}
-                  onChange={(e) => setRegName(e.target.value)}
-                  placeholder="Contoh: Bima Saputra"
-                  className="w-full min-h-10 px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
-                />
-              </label>
-
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-md text-light-on-surface">Alamat Email</span>
-                <input
-                  type="email"
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="nama@email.com"
-                  className="w-full min-h-10 px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
-                />
-              </label>
-
-              <div className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-md text-light-on-surface">Tipe Akun</span>
-                <div className="grid grid-cols-2 gap-gutter-xs">
-                  <button
-                    type="button"
-                    onClick={() => setRegRole('pelanggan')}
-                    className={`min-h-10 px-gutter-sm rounded-md border font-label text-label-md cursor-pointer transition-colors ${
-                      regRole === 'pelanggan'
-                        ? 'border-light-primary bg-light-surface-variant text-light-primary'
-                        : 'border-light-outline-variant bg-light-surface-container-low text-light-on-surface'
-                    }`}
-                  >
-                    Pelanggan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRegRole('reseller')}
-                    className={`min-h-10 px-gutter-sm rounded-md border font-label text-label-md cursor-pointer transition-colors ${
-                      regRole === 'reseller'
-                        ? 'border-light-primary bg-light-surface-variant text-light-primary'
-                        : 'border-light-outline-variant bg-light-surface-container-low text-light-on-surface'
-                    }`}
-                  >
-                    Reseller Mitra
-                  </button>
-                </div>
-                {regRole === 'reseller' && (
-                  <p className="text-label-sm text-light-on-surface-variant pt-1">
-                    Pendaftaran Reseller Mitra memerlukan konfirmasi dan persetujuan Admin sebelum akun aktif.
-                  </p>
-                )}
-              </div>
-
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-md text-light-on-surface">Kata Sandi</span>
-                <input
-                  type="password"
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="Minimal 6 karakter"
-                  className="w-full min-h-10 px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
-                />
-              </label>
-
-              <button
-                type="submit"
-                className="w-full inline-flex items-center justify-center bg-light-primary text-light-on-primary hover:bg-light-primary-container px-gutter-lg py-gutter-sm min-h-10 rounded-md transition-colors duration-150 cursor-pointer"
-              >
-                <span className="font-label text-label-lg whitespace-nowrap">
-                  {regRole === 'reseller' ? 'Ajukan Pendaftaran Mitra' : 'Buat Akun Sekarang'}
-                </span>
-              </button>
-            </form>
-          )}
-
-          {mode === 'forgot' && (
-            <form onSubmit={handleForgotSubmit} className="flex flex-col gap-gutter-md" noValidate>
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-md text-light-on-surface">Email Terdaftar</span>
-                <div className="relative flex items-center">
-                  <span
-                    className="material-symbols-outlined text-light-outline text-[20px] absolute left-gutter-md pointer-events-none"
-                    aria-hidden="true"
-                  >
-                    mail
-                  </span>
-                  <input
-                    type="email"
-                    value={resetEmail}
-                    onChange={(e) => setResetEmail(e.target.value)}
-                    placeholder="nama@email.com"
-                    className="w-full min-h-10 pl-11 pr-gutter-md py-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
-                  />
-                </div>
-              </label>
-
-              <button
-                type="submit"
-                className="w-full inline-flex items-center justify-center bg-light-primary text-light-on-primary hover:bg-light-primary-container px-gutter-lg py-gutter-sm min-h-10 rounded-md transition-colors duration-150 cursor-pointer"
-              >
-                <span className="font-label text-label-lg whitespace-nowrap">Kirim Tautan Pemulihan</span>
-              </button>
-
+          {mode === 'login' ? (
+            <div className="flex flex-col gap-gutter-md">
               <button
                 type="button"
-                onClick={() => {
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                  setMode('login');
-                }}
-                className="font-label text-label-md text-light-primary hover:underline text-center cursor-pointer"
+                disabled={!authReady || submitting}
+                onClick={() => void handleGoogleSignIn()}
+                className="w-full inline-flex items-center justify-center gap-3 bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 px-gutter-lg py-gutter-sm min-h-11 rounded-md transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
               >
-                Kembali ke form masuk
+                <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" className="w-3.5 h-3.5">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                    />
+                  </svg>
+                </span>
+                <span className="font-label text-label-lg whitespace-nowrap">
+                  {submitting ? 'Menghubungkan Google...' : 'Masuk dengan Google'}
+                </span>
+              </button>
+
+              <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant p-3 text-label-sm text-light-on-surface-variant flex items-start gap-2">
+                <span className="material-symbols-outlined text-[18px] text-light-primary shrink-0 mt-0.5" aria-hidden="true">
+                  verified_user
+                </span>
+                <span>
+                  Tersambung langsung ke Cloud Firestore &amp; Firebase Auth. Semua pesanan, saldo dompet reseller, dan data admin tersimpan aman secara real-time.
+                </span>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handleRegisterResellerSubmit(e)} className="flex flex-col gap-gutter-md" noValidate>
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-light-on-surface">Nama Lengkap / Nama Toko</span>
+                <input
+                  type="text"
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                  placeholder="Contoh: Bima Blox Store"
+                  className="w-full min-h-10 px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
+                />
+              </label>
+
+              <p className="text-label-sm text-light-on-surface-variant rounded-lg bg-light-surface-container-low border border-light-outline-variant p-3">
+                Pendaftaran Mitra Reseller memerlukan konfirmasi Admin terlebih dahulu sebelum akun aktif dan mendapatkan akses Order dengan Saldo.
+              </p>
+
+              <button
+                type="submit"
+                disabled={!authReady || submitting}
+                className="w-full inline-flex items-center justify-center gap-2 bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 px-gutter-lg py-gutter-sm min-h-11 rounded-md transition-colors duration-150 cursor-pointer"
+              >
+                <span className="font-label text-label-lg whitespace-nowrap">
+                  {submitting
+                    ? 'Mengajukan Pendaftaran...'
+                    : currentUser?.role === 'pelanggan'
+                      ? 'Ajukan Akun Ini Jadi Mitra Reseller'
+                      : 'Ajukan Pendaftaran Mitra via Google'}
+                </span>
               </button>
             </form>
           )}
@@ -385,7 +284,7 @@ export function LoginScreen({
           <p className="font-body text-body-md text-light-on-surface-variant text-center pt-gutter-xs border-t border-light-surface-container">
             {mode === 'register' ? (
               <>
-                Sudah punya akun?{' '}
+                Sudah punya akun terdaftar?{' '}
                 <button
                   type="button"
                   onClick={() => {
@@ -400,7 +299,7 @@ export function LoginScreen({
               </>
             ) : (
               <>
-                Belum punya akun?{' '}
+                Ingin menjadi mitra grosir?{' '}
                 <button
                   type="button"
                   onClick={() => {
@@ -410,7 +309,7 @@ export function LoginScreen({
                   }}
                   className="font-label text-light-primary hover:underline cursor-pointer"
                 >
-                  Daftar Akun
+                  Daftar Mitra Reseller
                 </button>
               </>
             )}
@@ -420,7 +319,7 @@ export function LoginScreen({
 
       <footer className="max-w-[1200px] w-full mx-auto text-center">
         <p className="font-body text-body-md text-light-on-surface-variant">
-          © 2026 Ricen Pedia. Dilindungi autentikasi aman.
+          © 2026 Ricen Pedia. Dilindungi autentikasi Firebase &amp; Cloud Firestore.
         </p>
       </footer>
     </div>
