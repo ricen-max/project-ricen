@@ -183,7 +183,10 @@ export async function verifyRobloxUsernameAndGroup(
           const cloudJson = (await cloudRes.json()) as {
             groupMemberships?: RobloxOpenCloudMembership[];
           };
-          const membership = cloudJson.groupMemberships?.[0];
+          const expectedUserPath = `users/${matchedUser.id}`;
+          const membership = cloudJson.groupMemberships?.find(
+            (m) => !m.user || m.user === expectedUserPath
+          );
           cloudChecked = true;
           verificationMode = 'open_cloud';
 

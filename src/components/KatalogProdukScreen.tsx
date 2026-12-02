@@ -14,6 +14,7 @@ import {
   formatRobux,
   formatRobloxGroupStatus,
   formatRupiah,
+  validatePayoutCommunityEligibility,
   validateRobloxUsernameReal,
   verifyGamepassInput,
 } from '../data/seedData';
@@ -330,17 +331,23 @@ export function KatalogProdukScreen({
     }
 
     const cleanInput = usernameInput.trim().replace(/^@/, '').toLowerCase();
-    let activeCheck = verifiedRoblox;
+    if (!cleanInput) {
+      setOrderError('Masukkan username Roblox tujuan terlebih dahulu pada Langkah 1.');
+      return;
+    }
 
-    if (!activeCheck || activeCheck.username.toLowerCase() !== cleanInput) {
-      if (!cleanInput) {
-        setOrderError('Masukkan username Roblox tujuan terlebih dahulu pada Langkah 1.');
-        return;
-      }
+    let activeCheck = verifiedRoblox;
+    const mustReverifyRoblox =
+      !activeCheck ||
+      activeCheck.username.toLowerCase() !== cleanInput ||
+      deliveryMethod === 'payout_komunitas';
+
+    if (mustReverifyRoblox) {
       setCheckingUsername(true);
       const checkRes = await validateRobloxUsernameReal(usernameInput);
       setCheckingUsername(false);
       if (!checkRes.ok || !checkRes.result) {
+        setVerifiedRoblox(null);
         setUsernameError(checkRes.error ?? 'Username Roblox tidak valid.');
         setOrderError(checkRes.error ?? 'Mohon cek ulang username Roblox Anda.');
         return;
@@ -348,6 +355,22 @@ export function KatalogProdukScreen({
       setAvatarFailed(false);
       activeCheck = checkRes.result;
       setVerifiedRoblox(activeCheck);
+    }
+
+    if (!activeCheck) {
+      setOrderError('Mohon cek username Roblox terlebih dahulu pada Langkah 1.');
+      return;
+    }
+
+    if (deliveryMethod === 'payout_komunitas') {
+      const eligibility = validatePayoutCommunityEligibility(activeCheck);
+      if (!eligibility.ok) {
+        setOrderError(
+          eligibility.error ??
+            'Akun Roblox belum memenuhi syarat keanggotaan grup untuk metode Payout Komunitas.'
+        );
+        return;
+      }
     }
 
     let verifiedGp = gamepassCheck ?? undefined;
@@ -1067,24 +1090,24 @@ export function KatalogProdukScreen({
                           </a>
                         </div>
                         {verifiedRoblox ? (
-                          <div className="text-label-sm">
-                            <p
-                              className={
-                                verifiedRoblox.groupEligible
-                                  ? 'text-success font-medium'
-                                  : verifiedRoblox.isGroupMember === false
-                                    ? 'text-warning font-medium'
-                                    : 'text-light-on-surface-variant'
-                              }
-                            >
-                              {formatRobloxGroupStatus(verifiedRoblox)}
-                            </p>
-                            {verifiedRoblox.isGroupMember === false && (
+                          <div
+                            className={`text-label-sm rounded-md p-2.5 ${
+                              verifiedRoblox.isGroupMember !== true ||
+                              (verifiedRoblox.verificationMode === 'open_cloud' &&
+                                !verifiedRoblox.groupEligible)
+                                ? 'bg-light-error-container text-light-on-error-container border border-light-error/30'
+                                : verifiedRoblox.groupEligible
+                                  ? 'bg-light-surface-container-lowest text-success border border-success/30'
+                                  : 'bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant'
+                            }`}
+                          >
+                            <p className="font-medium">{formatRobloxGroupStatus(verifiedRoblox)}</p>
+                            {verifiedRoblox.isGroupMember !== true && (
                               <a
                                 href={PRIMARY_ROBLOX_GROUP_URL}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline mt-1"
+                                className="inline-flex items-center gap-1 font-label text-label-sm underline mt-1.5"
                               >
                                 <span>Gabung Grup {PRIMARY_ROBLOX_GROUP_NAME} Sekarang</span>
                                 <span className="material-symbols-outlined text-[14px]" aria-hidden="true">

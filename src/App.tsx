@@ -41,6 +41,7 @@ import {
   ROBUX_ICON_URL,
   formatRobux,
   formatRupiah,
+  validatePayoutCommunityEligibility,
 } from './data/seedData';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -1186,6 +1187,18 @@ export default function App() {
       return { ok: false, error: 'Paket nominal Robux tidak ditemukan.' };
     }
 
+    if (payload.deliveryMethod === 'payout_komunitas') {
+      const eligibility = validatePayoutCommunityEligibility(payload.robloxCheck);
+      if (!eligibility.ok) {
+        return {
+          ok: false,
+          error:
+            eligibility.error ??
+            'Akun Roblox belum memenuhi syarat keanggotaan grup untuk metode Payout Komunitas.',
+        };
+      }
+    }
+
     const isReseller = currentUser.role === 'reseller' && currentUser.resellerStatus === 'approved';
     const level = currentUser.resellerLevel ?? 'Silver';
     const subtotalPrice = isReseller
@@ -1239,12 +1252,18 @@ export default function App() {
         : 'processing';
 
     const deliveryNote = !isWallet
-      ? `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Tripay.`
+      ? payload.deliveryMethod === 'payout_komunitas'
+        ? autoGroupEligible
+          ? `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Tripay (siap Payout Komunitas otomatis).`
+          : `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Tripay (verifikasi masa join grup 14 hari oleh admin).`
+        : `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Tripay.`
       : autoGroupEligible
         ? `Payout Komunitas otomatis berhasil dikirim ke @${payload.robloxCheck.username}.`
-        : payload.deliveryMethod === 'gamepass'
-          ? `Gamepass #${payload.gamepassCheck?.gamepassId ?? ''} masuk antrean pembelian.`
-          : `Pesanan masuk antrean semi-otomatis untuk konfirmasi admin.`;
+        : payload.deliveryMethod === 'payout_komunitas'
+          ? `Keanggotaan grup @${payload.robloxCheck.username} terverifikasi, masuk antrean cek 14 hari & payout admin.`
+          : payload.deliveryMethod === 'gamepass'
+            ? `Gamepass #${payload.gamepassCheck?.gamepassId ?? ''} masuk antrean pembelian.`
+            : `Pesanan masuk antrean semi-otomatis untuk konfirmasi admin.`;
 
     const payCode =
       payload.paymentChannel === 'QRIS'
@@ -1404,7 +1423,9 @@ export default function App() {
     const order = orders.find((o) => o.id === orderId);
     if (!order || order.status !== 'pending' || !firebaseUser) return;
 
-    const autoSuccess = order.deliveryMethod === 'payout_komunitas';
+    const autoSuccess =
+      order.deliveryMethod === 'payout_komunitas' &&
+      order.deliveryNote.includes('siap Payout Komunitas otomatis');
 
     try {
       await updateDoc(

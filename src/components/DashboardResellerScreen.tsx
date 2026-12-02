@@ -7,6 +7,7 @@ import {
   formatRobux,
   formatRobloxGroupStatus,
   formatRupiah,
+  validatePayoutCommunityEligibility,
   validateRobloxUsernameReal,
   verifyGamepassInput,
 } from '../data/seedData';
@@ -166,12 +167,27 @@ export function DashboardResellerScreen({
     if (!activePkg || checkingRoblox) return;
     setOrderFeedback(null);
 
+    const cleanInput = robloxInput.trim().replace(/^@/, '').toLowerCase();
+    if (!cleanInput) {
+      setOrderFeedback({
+        type: 'error',
+        message: 'Masukkan username Roblox tujuan terlebih dahulu.',
+      });
+      return;
+    }
+
     let verifiedUser = robloxCheck;
-    if (!verifiedUser || verifiedUser.username.toLowerCase() !== robloxInput.trim().replace(/^@/, '').toLowerCase()) {
+    const mustReverifyRoblox =
+      !verifiedUser ||
+      verifiedUser.username.toLowerCase() !== cleanInput ||
+      deliveryMethod === 'payout_komunitas';
+
+    if (mustReverifyRoblox) {
       setCheckingRoblox(true);
       const checkRes = await validateRobloxUsernameReal(robloxInput);
       setCheckingRoblox(false);
       if (!checkRes.ok || !checkRes.result) {
+        setRobloxCheck(null);
         setOrderFeedback({
           type: 'error',
           message: checkRes.error ?? 'Mohon validasi Username Roblox tujuan sebelum memesan.',
@@ -181,6 +197,27 @@ export function DashboardResellerScreen({
       setAvatarFailed(false);
       verifiedUser = checkRes.result;
       setRobloxCheck(verifiedUser);
+    }
+
+    if (!verifiedUser) {
+      setOrderFeedback({
+        type: 'error',
+        message: 'Mohon validasi Username Roblox tujuan sebelum memesan.',
+      });
+      return;
+    }
+
+    if (deliveryMethod === 'payout_komunitas') {
+      const eligibility = validatePayoutCommunityEligibility(verifiedUser);
+      if (!eligibility.ok) {
+        setOrderFeedback({
+          type: 'error',
+          message:
+            eligibility.error ??
+            'Akun Roblox belum memenuhi syarat keanggotaan grup untuk metode Payout Komunitas.',
+        });
+        return;
+      }
     }
 
     let verifiedGp = gamepassCheck ?? undefined;
@@ -742,24 +779,24 @@ export function DashboardResellerScreen({
                         </a>
                       </div>
                       {robloxCheck ? (
-                        <div className="text-label-sm">
-                          <p
-                            className={
-                              robloxCheck.groupEligible
-                                ? 'text-success'
-                                : robloxCheck.isGroupMember === false
-                                  ? 'text-warning'
-                                  : 'text-light-on-surface-variant'
-                            }
-                          >
-                            {formatRobloxGroupStatus(robloxCheck)}
-                          </p>
-                          {robloxCheck.isGroupMember === false && (
+                        <div
+                          className={`text-label-sm rounded-md p-2.5 ${
+                            robloxCheck.isGroupMember !== true ||
+                            (robloxCheck.verificationMode === 'open_cloud' &&
+                              !robloxCheck.groupEligible)
+                              ? 'bg-light-error-container text-light-on-error-container border border-light-error/30'
+                              : robloxCheck.groupEligible
+                                ? 'bg-light-surface-container-lowest text-success border border-success/30'
+                                : 'bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant'
+                          }`}
+                        >
+                          <p className="font-medium">{formatRobloxGroupStatus(robloxCheck)}</p>
+                          {robloxCheck.isGroupMember !== true && (
                             <a
                               href={PRIMARY_ROBLOX_GROUP_URL}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline mt-1"
+                              className="inline-flex items-center gap-1 font-label text-label-sm underline mt-1.5"
                             >
                               <span>Gabung Grup {PRIMARY_ROBLOX_GROUP_NAME} Sekarang</span>
                               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">

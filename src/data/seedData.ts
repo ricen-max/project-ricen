@@ -134,16 +134,45 @@ export async function validateRobloxUsernameReal(
 export function formatRobloxGroupStatus(check: RobloxUsernameCheck): string {
   const gName = check.groupName ?? PRIMARY_ROBLOX_GROUP_NAME;
 
-  if (check.isGroupMember === false) {
-    return `Belum bergabung ke grup ${gName}. Silakan gabung grup terlebih dahulu untuk metode Payout Komunitas.`;
+  if (check.isGroupMember !== true) {
+    return `Belum bergabung ke grup ${gName}. Tidak dapat membeli dengan metode Payout Komunitas sebelum bergabung minimal 14 hari.`;
   }
   if (check.groupEligible && typeof check.joinedGroupDays === 'number') {
-    return `Sudah bergabung di ${gName} selama ${check.joinedGroupDays} hari (Siap Payout Komunitas)`;
+    return `Sudah bergabung di ${gName} selama ${check.joinedGroupDays} hari (Siap Payout Komunitas).`;
   }
   if (typeof check.joinedGroupDays === 'number') {
-    return `Baru bergabung di ${gName} selama ${check.joinedGroupDays} hari (minimal 14 hari untuk Payout Komunitas).`;
+    return `Baru bergabung di ${gName} selama ${check.joinedGroupDays} hari (wajib minimal 14 hari untuk Payout Komunitas).`;
   }
-  return `Sudah tergabung di grup ${gName}${check.groupRoleName ? ` (${check.groupRoleName})` : ''}. Pastikan keanggotaan sudah 14 hari sebelum payout.`;
+  return `Sudah tergabung di grup ${gName}${check.groupRoleName ? ` (${check.groupRoleName})` : ''}. Pastikan keanggotaan sudah minimal 14 hari sebelum payout.`;
+}
+
+export function validatePayoutCommunityEligibility(
+  check: RobloxUsernameCheck
+): { ok: boolean; error?: string } {
+  const gName = check.groupName ?? PRIMARY_ROBLOX_GROUP_NAME;
+
+  if (check.isGroupMember !== true) {
+    return {
+      ok: false,
+      error: `Pembelian Payout Komunitas gagal: akun @${check.username} belum bergabung ke grup ${gName}. Silakan gabung grup minimal 14 hari terlebih dahulu atau pilih metode Gamepass / Via Username.`,
+    };
+  }
+
+  if (check.verificationMode === 'open_cloud' && !check.groupEligible) {
+    if (typeof check.joinedGroupDays === 'number') {
+      const remainingDays = Math.max(1, 14 - check.joinedGroupDays);
+      return {
+        ok: false,
+        error: `Pembelian Payout Komunitas gagal: akun @${check.username} baru bergabung ${check.joinedGroupDays} hari di grup ${gName} (wajib minimal 14 hari, kurang ${remainingDays} hari lagi). Silakan pilih metode Gamepass atau Via Username.`,
+      };
+    }
+    return {
+      ok: false,
+      error: `Pembelian Payout Komunitas gagal: akun @${check.username} belum memenuhi syarat minimal 14 hari di grup ${gName}.`,
+    };
+  }
+
+  return { ok: true };
 }
 
 export function verifyGamepassInput(
