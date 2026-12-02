@@ -471,7 +471,7 @@ export function DashboardAdminScreen({
                 {queueOrdersCount}
               </span>
               <span className="font-body text-label-sm text-light-on-surface-variant">
-                Membutuhkan proses / retry worker
+                Membutuhkan proses / kirim ulang
               </span>
             </div>
 
@@ -549,7 +549,7 @@ export function DashboardAdminScreen({
                                 onClick={() => onSimulateWebhook(o.id)}
                                 className="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm cursor-pointer transition-colors"
                               >
-                                Validasi Paid
+                                Konfirmasi Lunas
                               </button>
                             )}
                             {(o.status === 'paid' || o.status === 'processing') && (
@@ -737,7 +737,7 @@ export function DashboardAdminScreen({
                                   onClick={() => onSimulateWebhook(o.id)}
                                   className="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm cursor-pointer transition-colors"
                                 >
-                                  Webhook Paid
+                                  Konfirmasi Lunas
                                 </button>
                               )}
                               {(o.status === 'paid' || o.status === 'processing') && (

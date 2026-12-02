@@ -14,8 +14,17 @@ import type {
 export const RICEN_LOGO_URL =
   'https://lh3.googleusercontent.com/aida/ALJJyrAhOeFvwBSaWY4L8ohNQZPtdzI5XzfgnC9oNYdikjHEpmmmTWSiouCeqeIkFLC_vSq5ADyhP78D_3gK7p91iC7P03-KQouN-IWzaWTZOPMLi9Ku_lf70137Z3rYyZsSVMnWuL5g8EycUlk19s-cKg3_nCE4kylxIi2RsEck3NltuF5ubJPUUbGUr8PRqzoddeW_xT8-ijprZwWmX7hsCfBeDUML8jii9G7UGrTNxwhS3UArvm91pVFrkpVR';
 
-export const HERO_ROBUX_IMAGE = '/src/assets/images/hero_robux_storefront_1796103817533.jpg';
-export const DELIVERY_METHODS_IMAGE = '/src/assets/images/robux_delivery_methods_1796103818577.jpg';
+export const ROBUX_ICON_URL = '/assets/aistudio/Robux_logo_9188c4f8.jpg';
+export const HERO_ROBLOX_BG_URL = '/assets/aistudio/Roblox_Background_503e9abb.jpg';
+export const NOOB_SQUAD_URL = '/assets/aistudio/noobsquad_screenshot__3_16467068.jpg';
+export const BLOXY_COLA_URL = '/assets/aistudio/bloxi_cola_072754ed.jpg';
+export const CROWN_PIXEL_URL =
+  '/assets/aistudio/Download_crown_pixel_8_bit_isolated_on_white_background_for_free_d7eea10b.jpg';
+export const EPIC_FACE_URL = '/assets/aistudio/Roblox_epic_face_1dc7f9dc.jpg';
+export const NOOB_DAB_URL = '/assets/aistudio/__-_Google_Drive_483cf7cd.jpg';
+export const AVATAR_007N7_URL = '/assets/aistudio/007n7_900b710e.jpg';
+export const ROBLOX_WORDMARK_URL =
+  '/assets/aistudio/Roblox_Logo_Png_Black_Design_-_Image_ID_489311___TopPNG_4e9baa41.jpg';
 
 export const PRIMARY_ROBLOX_GROUP_ID = '35482017';
 export const PRIMARY_ROBLOX_GROUP_NAME = 'The Party Never Ends Studios';
@@ -57,27 +66,27 @@ export const DELIVERY_METHOD_META: Record<
     id: 'payout_komunitas',
     label: 'Payout Komunitas (Group Payout)',
     shortLabel: 'Payout Komunitas',
-    speed: 'Otomatis / Konfirmasi Admin',
+    speed: 'Langsung Cair (Wajib Join Grup 14 Hari)',
     description:
-      'Dikirim langsung dari saldo Robux komunitas toko. Wajib sudah bergabung minimal 14 hari di grup The Party Never Ends Studios (ID 35482017) agar cair instan.',
+      'Dikirim langsung dari stok Robux komunitas toko. Khusus metode ini, akun Roblox wajib sudah bergabung minimal 14 hari di grup The Party Never Ends Studios.',
     requiresGamepass: false,
   },
   gamepass: {
     id: 'gamepass',
-    label: 'Gamepass (Include Pajak 30%)',
+    label: 'Gamepass (Include Pajak 30% Roblox)',
     shortLabel: 'Gamepass',
     speed: '5–7 Hari Pending Roblox',
     description:
-      'Buat Gamepass dengan nominal kotor yang dihitung otomatis (potongan platform ~30%). Sistem memverifikasi tautan & harga sebelum pembelian.',
+      'Buat Gamepass sesuai nominal yang dihitung otomatis (mengikuti potongan resmi 30% dari Roblox). Tidak perlu bergabung ke grup komunitas.',
     requiresGamepass: true,
   },
   via_username: {
     id: 'via_username',
     label: 'Via Username (Gift Resmi)',
     shortLabel: 'Via Username',
-    speed: 'Semi-Otomatis Admin',
+    speed: 'Diproses Admin',
     description:
-      'Cukup validasi username Roblox tanpa kata sandi maupun cookie. Admin memproses pengiriman melalui jalur gift resmi.',
+      'Cukup masukkan username Roblox tanpa kata sandi maupun cookie, dan tidak perlu bergabung ke grup komunitas.',
     requiresGamepass: false,
   },
 };
@@ -124,18 +133,17 @@ export async function validateRobloxUsernameReal(
 
 export function formatRobloxGroupStatus(check: RobloxUsernameCheck): string {
   const gName = check.groupName ?? PRIMARY_ROBLOX_GROUP_NAME;
-  const gId = check.groupId ?? PRIMARY_ROBLOX_GROUP_ID;
 
   if (check.isGroupMember === false) {
-    return `Belum bergabung ke komunitas ${gName} (ID ${gId}). Gabung grup terlebih dahulu atau pilih Gamepass / Via Username.`;
+    return `Belum bergabung ke grup ${gName}. Silakan gabung grup terlebih dahulu untuk metode Payout Komunitas.`;
   }
   if (check.groupEligible && typeof check.joinedGroupDays === 'number') {
-    return `Anggota ${gName} selama ${check.joinedGroupDays} hari (Siap Payout Komunitas otomatis)`;
+    return `Sudah bergabung di ${gName} selama ${check.joinedGroupDays} hari (Siap Payout Komunitas)`;
   }
   if (typeof check.joinedGroupDays === 'number') {
-    return `Baru bergabung di ${gName} ${check.joinedGroupDays} hari (< 14 hari) — Gunakan Gamepass / Via Username atau tunggu 14 hari.`;
+    return `Baru bergabung di ${gName} selama ${check.joinedGroupDays} hari (minimal 14 hari untuk Payout Komunitas).`;
   }
-  return `Terdaftar di ${gName}${check.groupRoleName ? ` (${check.groupRoleName})` : ''} · Cek 14 hari otomatis memerlukan Open Cloud API Key atau konfirmasi admin.`;
+  return `Sudah tergabung di grup ${gName}${check.groupRoleName ? ` (${check.groupRoleName})` : ''}. Pastikan keanggotaan sudah 14 hari sebelum payout.`;
 }
 
 export function verifyGamepassInput(
@@ -320,7 +328,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 16500,
     silverPrice: 15200,
     goldPrice: 14500,
-    imageUrl: '/src/assets/images/robux_pack_starter_1796103818456.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Paket pemula untuk aksesoris avatar, item katalog, dan gamepass ringan Roblox.',
     available: true,
   },
@@ -332,7 +340,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 32500,
     silverPrice: 30200,
     goldPrice: 28800,
-    imageUrl: '/src/assets/images/robux_pack_starter_1796103818456.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Nominal praktis untuk kombinasi aksesoris avatar dan booster game favorit.',
     available: true,
   },
@@ -344,7 +352,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 64000,
     silverPrice: 59500,
     goldPrice: 57000,
-    imageUrl: '/src/assets/images/robux_pack_starter_1796103818456.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Nominal favorit untuk pembelian emote, outfit bundle, atau private server bulanan.',
     available: true,
   },
@@ -356,7 +364,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 126000,
     silverPrice: 118000,
     goldPrice: 113500,
-    imageUrl: '/src/assets/images/robux_pack_popular_1796103818513.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Paling banyak dipilih pemain untuk gamepass fitur utama di game populer Roblox.',
     available: true,
   },
@@ -368,7 +376,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 186000,
     silverPrice: 175000,
     goldPrice: 168500,
-    imageUrl: '/src/assets/images/robux_pack_popular_1796103818513.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Stok populer untuk pembelian bundle musiman, VIP pass, dan item roleplay.',
     available: true,
   },
@@ -380,7 +388,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 262000,
     silverPrice: 247000,
     goldPrice: 238000,
-    imageUrl: '/src/assets/images/robux_pack_popular_1796103818513.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Paket menengah bernilai hemat untuk upgrade karakter dan koleksi limited items.',
     available: true,
   },
@@ -392,7 +400,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 336000,
     silverPrice: 318000,
     goldPrice: 306000,
-    imageUrl: '/src/assets/images/robux_pack_popular_1796103818513.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Pilihan efisien bagi pemain aktif untuk membuka seluruh fitur premium gamepass.',
     available: true,
   },
@@ -404,7 +412,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 675000,
     silverPrice: 642000,
     goldPrice: 618000,
-    imageUrl: '/src/assets/images/robux_pack_mega_1796103818535.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Stok Robux besar dengan prioritas antrean pengiriman dan dukungan penuh komunitas.',
     available: true,
   },
@@ -416,7 +424,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 1475000,
     silverPrice: 1410000,
     goldPrice: 1360000,
-    imageUrl: '/src/assets/images/robux_pack_mega_1796103818535.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Paket maksimal untuk kreator, kolektor UGC, dan pembelian item bernilai tinggi.',
     available: true,
   },
@@ -428,7 +436,7 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     basePrice: 3290000,
     silverPrice: 3150000,
     goldPrice: 3040000,
-    imageUrl: '/src/assets/images/robux_pack_mega_1796103818535.jpg',
+    imageUrl: ROBUX_ICON_URL,
     description: 'Paket grosir komunitas untuk kreator developer Roblox dan kolektor korporat.',
     available: true,
   },
@@ -601,7 +609,7 @@ export const INITIAL_ORDERS: RobuxOrder[] = [
     status: 'failed',
     deliveryQueueAttempts: 2,
     maxAttempts: 3,
-    deliveryNote: 'Antrean worker gagal sementara (timeout API). Siap dicoba ulang atau refund.',
+    deliveryNote: 'Pengiriman gagal sementara. Siap dicoba ulang atau dana dikembalikan.',
   },
   {
     id: 'RP-RBX-8838',
@@ -1083,7 +1091,7 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   {
     id: 'AUD-503',
     timestamp: '30 Nov 2026, 20:42',
-    actor: 'System Worker (Redis)',
+    actor: 'Sistem Pengiriman',
     action: 'PAYOUT_SUCCESS',
     target: 'RP-RBX-8841',
     detail: '800 R$ dikirim dari Komunitas Utama Ricen Pedia (35482017) ke @RizqyBloxID.',
@@ -1091,15 +1099,15 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   {
     id: 'AUD-502',
     timestamp: '30 Nov 2026, 19:16',
-    actor: 'Tripay Webhook',
+    actor: 'Pembayaran Tripay',
     action: 'PAYMENT_PAID',
     target: 'RP-RBX-8840',
-    detail: 'Signature HMAC Tripay valid. Status berubah pending -> paid -> processing.',
+    detail: 'Pembayaran terkonfirmasi otomatis. Status berubah pending -> paid -> processing.',
   },
   {
     id: 'AUD-501',
     timestamp: '30 Nov 2026, 18:05',
-    actor: 'System Worker (Redis)',
+    actor: 'Sistem Pengiriman',
     action: 'QUEUE_RETRY_SCHEDULED',
     target: 'RP-RBX-8839',
     detail: 'Percobaan pengiriman 2/3 gagal sementara; menunggu tindakan admin atau refund.',
@@ -1123,10 +1131,10 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   {
     id: 'AUD-498',
     timestamp: '30 Nov 2026, 15:52',
-    actor: 'Tripay Webhook',
+    actor: 'Pembayaran Tripay',
     action: 'WEBHOOK_PAID_QUEUED',
     target: 'RP-RBX-8837',
-    detail: 'Pembayaran DEV-T291008837 (BRI VA) tervalidasi dan masuk antrean worker.',
+    detail: 'Pembayaran DEV-T291008837 (BRI VA) tervalidasi dan masuk antrean kirim.',
   },
   {
     id: 'AUD-497',
@@ -1139,7 +1147,7 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   {
     id: 'AUD-496',
     timestamp: '29 Nov 2026, 14:16',
-    actor: 'System Worker (Redis)',
+    actor: 'Sistem Pengiriman',
     action: 'PAYOUT_SUCCESS',
     target: 'RP-RBX-8834',
     detail: '10.000 R$ dikirim dari Komunitas VIP Ricen III (36928175) ke @DhikaHunter99.',
@@ -1147,7 +1155,7 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   {
     id: 'AUD-495',
     timestamp: '28 Nov 2026, 11:50',
-    actor: 'System Worker (Redis)',
+    actor: 'Sistem Pengiriman',
     action: 'AUTO_REFUND_MAX_ATTEMPT',
     target: 'RP-RBX-8831',
     detail: 'Batas percobaan 3/3 tercapai. Saldo Rp 59.500 dikembalikan otomatis ke Salsabila Topup ID.',

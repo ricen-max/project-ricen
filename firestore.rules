@@ -26,17 +26,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+    function isVerifiedAdminEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email in ['cenricen53@gmail.com', 'ricenstuff@gmail.com'];
     }
 
     function isOwner(userId) {
-      return isVerifiedUser() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'cenricen53@gmail.com' ||
+      return isSignedIn() && (
+        isVerifiedAdminEmail() ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -247,7 +249,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
 
-      allow create: if isVerifiedUser() && isValidId(userId) && isValidUserProfile(incoming()) && (
+      allow create: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) && (
         isAdmin() ||
         (
           isOwner(userId) &&
@@ -261,7 +263,7 @@ service cloud.firestore {
         )
       );
 
-      allow update: if isVerifiedUser() && isValidId(userId) && isValidUserProfile(incoming()) && (
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) && (
         (
           isAdmin() &&
           incoming().id == existing().id &&
@@ -328,7 +330,7 @@ service cloud.firestore {
       allow update: if isValidId(voucherId) && isValidVoucher(incoming()) && (
         isAdmin() ||
         (
-          isVerifiedUser() &&
+          isSignedIn() &&
           existing().active == true &&
           existing().quotaRemaining >= 1 &&
           incoming().diff(existing()).affectedKeys().hasOnly(['quotaRemaining', 'updatedAt']) &&
@@ -341,10 +343,10 @@ service cloud.firestore {
 
     // Orders (Owner or Admin)
     match /orders/{orderId} {
-      allow get: if isVerifiedUser() && isValidId(orderId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(orderId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
 
-      allow create: if isVerifiedUser() && isValidId(orderId) && isValidOrder(incoming()) && (
+      allow create: if isSignedIn() && isValidId(orderId) && isValidOrder(incoming()) && (
         isAdmin() ||
         (
           incoming().userId == request.auth.uid &&
@@ -363,7 +365,7 @@ service cloud.firestore {
         )
       );
 
-      allow update: if isVerifiedUser() && isValidId(orderId) && isValidOrder(incoming()) && (
+      allow update: if isSignedIn() && isValidId(orderId) && isValidOrder(incoming()) && (
         (
           isAdmin() &&
           incoming().id == existing().id &&
@@ -398,20 +400,20 @@ service cloud.firestore {
 
     // Wallet Mutations (Owner or Admin, immutable for non-admins)
     match /mutations/{mutationId} {
-      allow get: if isVerifiedUser() && isValidId(mutationId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() && isValidId(mutationId) && isValidMutation(incoming()) && (
+      allow get: if isSignedIn() && isValidId(mutationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(mutationId) && isValidMutation(incoming()) && (
         isAdmin() ||
         (incoming().userId == request.auth.uid && incoming().createdAt == request.time)
       );
       allow update, delete: if isValidId(mutationId) && isAdmin();
     }
 
-    // Audit Logs (Admin read, verified append-only)
+    // Audit Logs (Admin read, signed-in append-only)
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if isVerifiedUser() && isValidId(logId) && isValidAuditLog(incoming()) && (
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming()) && (
         isAdmin() ||
         (incoming().actorId == request.auth.uid && incoming().timestamp == request.time)
       );

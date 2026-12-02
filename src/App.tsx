@@ -1,4 +1,14 @@
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
 import {
   Timestamp,
   collection,
@@ -28,6 +38,7 @@ import {
   INITIAL_VOUCHERS,
   PRIMARY_ROBLOX_GROUP_ID,
   PRIMARY_ROBLOX_GROUP_NAME,
+  ROBUX_ICON_URL,
   formatRobux,
   formatRupiah,
 } from './data/seedData';
@@ -39,6 +50,7 @@ import {
   formatFirestoreTimestamp,
   googleProvider,
   handleFirestoreError,
+  isBootstrappedAdminEmail,
   stripUndefined,
 } from './firebase';
 import type {
@@ -195,8 +207,11 @@ export default function App() {
   const [isDark, setIsDark] = useState<boolean>(getInitialDarkMode);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [emailVerifiedState, setEmailVerifiedState] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>('katalog');
+  const [loginDefaultMode, setLoginDefaultMode] = useState<'login' | 'register'>('login');
+  const [loginDefaultAccountType, setLoginDefaultAccountType] = useState<'pelanggan' | 'reseller'>('pelanggan');
 
   useEffect(() => {
     const root = document.documentElement;
@@ -303,6 +318,7 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       setFirebaseUser(fbUser);
+      setEmailVerifiedState(Boolean(fbUser?.emailVerified));
       setAuthReady(true);
       if (!fbUser) {
         setCurrentUser(null);
@@ -328,9 +344,10 @@ export default function App() {
       if (signingInRef.current) return;
       try {
         const snap = await getDoc(userDocRef);
+        const email = (firebaseUser.email ?? '').toLowerCase();
+        const isVerifiedAdmin = isBootstrappedAdminEmail(email) && firebaseUser.emailVerified;
+
         if (!snap.exists() && !cancelled && !signingInRef.current) {
-          const email = (firebaseUser.email ?? '').toLowerCase();
-          const isBootstrappedAdmin = email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
           const resellerIntent = pendingResellerIntentRef.current;
           pendingResellerIntentRef.current = null;
 
@@ -338,23 +355,23 @@ export default function App() {
             id: firebaseUser.uid,
             name: resellerIntent?.storeName || firebaseUser.displayName || email.split('@')[0] || 'Pengguna Ricen',
             email,
-            role: isBootstrappedAdmin ? 'admin' : resellerIntent ? 'reseller' : 'pelanggan',
-            resellerLevel: !isBootstrappedAdmin && resellerIntent ? 'Silver' : undefined,
-            resellerStatus: !isBootstrappedAdmin && resellerIntent ? 'pending' : undefined,
+            role: isVerifiedAdmin ? 'admin' : resellerIntent ? 'reseller' : 'pelanggan',
+            resellerLevel: !isVerifiedAdmin && resellerIntent ? 'Silver' : undefined,
+            resellerStatus: !isVerifiedAdmin && resellerIntent ? 'pending' : undefined,
             balance: 0,
-            tierLabel: isBootstrappedAdmin
+            tierLabel: isVerifiedAdmin
               ? 'Administrator'
               : resellerIntent
                 ? 'Menunggu Konfirmasi Admin'
                 : 'Pelanggan Terdaftar',
             joinedAt: formatDateOnly(),
-            active: isBootstrappedAdmin ? true : !resellerIntent,
+            active: isVerifiedAdmin ? true : !resellerIntent,
             createdAt: serverTimestamp(),
           });
 
           await setDoc(userDocRef, profilePayload);
 
-          if (!isBootstrappedAdmin && resellerIntent) {
+          if (!isVerifiedAdmin && resellerIntent) {
             const logId = `AUD-${Date.now()}`;
             await setDoc(doc(db, 'auditLogs', logId), {
               id: logId,
@@ -367,6 +384,13 @@ export default function App() {
               detail: `Pengajuan kemitraan reseller (${email}) menunggu konfirmasi admin.`,
             });
           }
+        } else if (snap.exists() && isVerifiedAdmin && snap.data()?.role !== 'admin') {
+          await updateDoc(userDocRef, {
+            role: 'admin',
+            tierLabel: 'Administrator',
+            active: true,
+            updatedAt: serverTimestamp(),
+          });
         }
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUser.uid}`);
@@ -495,7 +519,7 @@ export default function App() {
         });
 
         await batch.commit();
-        showToast('Database Firestore berhasil diinisialisasi.');
+        showToast('Data toko berhasil disiapkan.');
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, 'config/seed_v1');
       }
@@ -620,7 +644,7 @@ export default function App() {
       const cred = await signInWithPopup(auth, googleProvider);
       const fbUser = cred.user;
       const email = (fbUser.email ?? '').toLowerCase();
-      const isBootstrappedAdmin = email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+      const isVerifiedAdmin = isBootstrappedAdminEmail(email) && fbUser.emailVerified;
 
       const userRef = doc(db, 'users', fbUser.uid);
       const existingSnap = await getDoc(userRef);
@@ -628,7 +652,20 @@ export default function App() {
       let profile: UserAccount;
       if (existingSnap.exists()) {
         profile = mapUserDoc(existingSnap.id, existingSnap.data() as Record<string, unknown>);
-        if (options?.asReseller && profile.role === 'pelanggan' && !isBootstrappedAdmin) {
+        if (isVerifiedAdmin && profile.role !== 'admin') {
+          await updateDoc(userRef, {
+            role: 'admin',
+            tierLabel: 'Administrator',
+            active: true,
+            updatedAt: serverTimestamp(),
+          });
+          profile = {
+            ...profile,
+            role: 'admin',
+            tierLabel: 'Administrator',
+            active: true,
+          };
+        } else if (options?.asReseller && profile.role === 'pelanggan' && !isVerifiedAdmin) {
           await updateDoc(userRef, {
             role: 'reseller',
             resellerStatus: 'pending',
@@ -651,22 +688,22 @@ export default function App() {
           return { ok: true, pendingApproval: true };
         }
       } else {
-        const asReseller = Boolean(options?.asReseller && !isBootstrappedAdmin);
+        const asReseller = Boolean(options?.asReseller && !isVerifiedAdmin);
         const newPayload = stripUndefined({
           id: fbUser.uid,
           name: options?.storeName || fbUser.displayName || email.split('@')[0] || 'Pengguna Ricen',
           email,
-          role: isBootstrappedAdmin ? 'admin' : asReseller ? 'reseller' : 'pelanggan',
+          role: isVerifiedAdmin ? 'admin' : asReseller ? 'reseller' : 'pelanggan',
           resellerLevel: asReseller ? 'Silver' : undefined,
           resellerStatus: asReseller ? 'pending' : undefined,
           balance: 0,
-          tierLabel: isBootstrappedAdmin
+          tierLabel: isVerifiedAdmin
             ? 'Administrator'
             : asReseller
               ? 'Menunggu Konfirmasi Admin'
               : 'Pelanggan Terdaftar',
           joinedAt: formatDateOnly(),
-          active: isBootstrappedAdmin ? true : !asReseller,
+          active: isVerifiedAdmin ? true : !asReseller,
           createdAt: serverTimestamp(),
         });
         await setDoc(userRef, newPayload);
@@ -698,7 +735,7 @@ export default function App() {
       }
 
       if (!profile.active) {
-        return { ok: false, error: 'Akun Anda sedang dinonaktifkan oleh administrator.' };
+        return { ok: false, error: 'Akun Anda sedang dinonaktifkan oleh admin.' };
       }
 
       if (!options?.stayOnCatalog) {
@@ -723,24 +760,332 @@ export default function App() {
         };
       }
       if (code === 'auth/unauthorized-domain' || message.includes('unauthorized-domain')) {
-        const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
         return {
           ok: false,
-          error: `Domain "${host}" belum didaftarkan di Firebase Console > Authentication > Settings > Authorized domains.`,
+          error: 'Domain ini belum terdaftar untuk masuk dengan Google. Gunakan login Email & Kata Sandi atau hubungi admin.',
         };
       }
       if (code === 'auth/operation-not-allowed' || message.includes('operation-not-allowed')) {
         return {
           ok: false,
-          error: 'Provider Google Sign-In belum aktif di Firebase Console > Authentication > Sign-in method.',
+          error: 'Metode masuk dengan Google belum diaktifkan. Silakan gunakan Email & Kata Sandi.',
         };
       }
       return {
         ok: false,
-        error: `Gagal masuk dengan Google (${code || 'error'}). Periksa Authorized domains di Firebase Console.`,
+        error: 'Gagal masuk dengan Google. Silakan coba lagi atau gunakan Email & Kata Sandi.',
       };
     } finally {
       signingInRef.current = false;
+    }
+  };
+
+  const handleEmailLogin = async (options: {
+    email: string;
+    password: string;
+    stayOnCatalog?: boolean;
+  }): Promise<{ ok: boolean; error?: string; info?: string; pendingApproval?: boolean }> => {
+    const cleanEmail = options.email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { ok: false, error: 'Masukkan alamat email yang valid.' };
+    }
+    if (!options.password || options.password.length < 6) {
+      return { ok: false, error: 'Kata sandi minimal 6 karakter.' };
+    }
+
+    signingInRef.current = true;
+    try {
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, options.password);
+      const fbUser = cred.user;
+      const email = (fbUser.email ?? cleanEmail).toLowerCase();
+      const isAdminAddress = isBootstrappedAdminEmail(email);
+      const isVerifiedAdmin = isAdminAddress && fbUser.emailVerified;
+
+      if (isAdminAddress && !fbUser.emailVerified) {
+        void sendEmailVerification(fbUser).catch(() => {});
+      }
+
+      const userRef = doc(db, 'users', fbUser.uid);
+      const existingSnap = await getDoc(userRef);
+
+      let profile: UserAccount;
+      if (existingSnap.exists()) {
+        profile = mapUserDoc(existingSnap.id, existingSnap.data() as Record<string, unknown>);
+        if (isVerifiedAdmin && profile.role !== 'admin') {
+          await updateDoc(userRef, {
+            role: 'admin',
+            tierLabel: 'Administrator',
+            active: true,
+            updatedAt: serverTimestamp(),
+          });
+          profile = {
+            ...profile,
+            role: 'admin',
+            tierLabel: 'Administrator',
+            active: true,
+          };
+        }
+      } else {
+        const newPayload = stripUndefined({
+          id: fbUser.uid,
+          name: fbUser.displayName || email.split('@')[0] || 'Pengguna Ricen',
+          email,
+          role: isVerifiedAdmin ? 'admin' : 'pelanggan',
+          balance: 0,
+          tierLabel: isVerifiedAdmin ? 'Administrator' : 'Pelanggan Terdaftar',
+          joinedAt: formatDateOnly(),
+          active: true,
+          createdAt: serverTimestamp(),
+        });
+        await setDoc(userRef, newPayload);
+        profile = mapUserDoc(fbUser.uid, newPayload as Record<string, unknown>);
+      }
+
+      if (profile.role === 'reseller' && profile.resellerStatus === 'pending') {
+        return { ok: true, pendingApproval: true };
+      }
+      if (profile.role === 'reseller' && profile.resellerStatus === 'rejected') {
+        return { ok: false, error: 'Pengajuan Mitra Reseller Anda ditolak oleh Admin.' };
+      }
+      if (!profile.active) {
+        return { ok: false, error: 'Akun Anda sedang dinonaktifkan oleh admin.' };
+      }
+
+      if (!options.stayOnCatalog) {
+        setActiveScreen(routeForUser(profile));
+      }
+
+      if (isAdminAddress && !fbUser.emailVerified) {
+        showToast('Email admin terdeteksi. Verifikasi email atau masuk dengan Google untuk mengaktifkan Dashboard Admin.');
+        return {
+          ok: true,
+          info: 'Link verifikasi telah dikirim ke email Anda. Buka link tersebut atau masuk dengan Google untuk mengaktifkan akses Admin.',
+        };
+      }
+
+      showToast(`Selamat datang, ${profile.name}.`);
+      return { ok: true };
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        return { ok: false, error: 'Email atau kata sandi tidak sesuai.' };
+      }
+      if (code === 'auth/too-many-requests') {
+        return { ok: false, error: 'Terlalu banyak percobaan login. Silakan tunggu beberapa menit.' };
+      }
+      if (code === 'auth/operation-not-allowed') {
+        return {
+          ok: false,
+          error: 'Login Email & Kata Sandi belum diaktifkan oleh pemilik toko. Gunakan Google atau hubungi admin.',
+        };
+      }
+      return { ok: false, error: 'Gagal masuk dengan email. Periksa kembali data Anda.' };
+    } finally {
+      signingInRef.current = false;
+    }
+  };
+
+  const handleEmailRegister = async (options: {
+    name: string;
+    email: string;
+    password: string;
+    asReseller?: boolean;
+    stayOnCatalog?: boolean;
+  }): Promise<{ ok: boolean; error?: string; info?: string; pendingApproval?: boolean }> => {
+    const cleanName = options.name.trim();
+    const cleanEmail = options.email.trim().toLowerCase();
+
+    if (cleanName.length < 2) {
+      return { ok: false, error: 'Masukkan nama lengkap atau nama toko minimal 2 karakter.' };
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { ok: false, error: 'Masukkan alamat email yang valid.' };
+    }
+    if (!options.password || options.password.length < 6) {
+      return { ok: false, error: 'Kata sandi minimal 6 karakter.' };
+    }
+
+    signingInRef.current = true;
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, options.password);
+      const fbUser = cred.user;
+      await updateProfile(fbUser, { displayName: cleanName }).catch(() => {});
+      void sendEmailVerification(fbUser).catch(() => {});
+
+      const asReseller = Boolean(options.asReseller);
+      const newPayload = stripUndefined({
+        id: fbUser.uid,
+        name: cleanName,
+        email: cleanEmail,
+        role: asReseller ? 'reseller' : 'pelanggan',
+        resellerLevel: asReseller ? 'Silver' : undefined,
+        resellerStatus: asReseller ? 'pending' : undefined,
+        balance: 0,
+        tierLabel: asReseller ? 'Menunggu Konfirmasi Admin' : 'Pelanggan Terdaftar',
+        joinedAt: formatDateOnly(),
+        active: !asReseller,
+        createdAt: serverTimestamp(),
+      });
+
+      await setDoc(doc(db, 'users', fbUser.uid), newPayload);
+
+      if (asReseller) {
+        const logId = `AUD-${Date.now()}`;
+        await setDoc(doc(db, 'auditLogs', logId), {
+          id: logId,
+          timestamp: serverTimestamp(),
+          timestampLabel: formatNow(),
+          actorId: fbUser.uid,
+          actor: cleanName,
+          action: 'RESELLER_REGISTER_PENDING',
+          target: fbUser.uid,
+          detail: `Pengajuan kemitraan reseller (${cleanEmail}) menunggu konfirmasi admin.`,
+        });
+        showToast('Pendaftaran Mitra Reseller berhasil diajukan.');
+        return { ok: true, pendingApproval: true };
+      }
+
+      if (!options.stayOnCatalog) {
+        setActiveScreen('katalog');
+      }
+
+      if (isBootstrappedAdminEmail(cleanEmail)) {
+        return {
+          ok: true,
+          info: 'Akun terdaftar. Cek email untuk verifikasi atau masuk lewat Google agar akses Admin aktif.',
+        };
+      }
+
+      showToast(`Akun berhasil dibuat. Selamat datang, ${cleanName}!`);
+      return { ok: true };
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'auth/email-already-in-use') {
+        return { ok: false, error: 'Email ini sudah terdaftar. Silakan masuk dengan akun Anda.' };
+      }
+      if (code === 'auth/weak-password') {
+        return { ok: false, error: 'Kata sandi terlalu lemah. Gunakan minimal 6 karakter.' };
+      }
+      if (code === 'auth/invalid-email') {
+        return { ok: false, error: 'Format alamat email tidak valid.' };
+      }
+      if (code === 'auth/operation-not-allowed') {
+        return {
+          ok: false,
+          error: 'Pendaftaran Email & Kata Sandi belum diaktifkan. Silakan gunakan Google atau hubungi admin.',
+        };
+      }
+      return { ok: false, error: 'Gagal mendaftarkan akun. Silakan coba lagi.' };
+    } finally {
+      signingInRef.current = false;
+    }
+  };
+
+  const handlePasswordReset = async (
+    email: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { ok: false, error: 'Masukkan alamat email akun Anda terlebih dahulu.' };
+    }
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      return { ok: true };
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'auth/operation-not-allowed') {
+        return {
+          ok: false,
+          error:
+            'Login & reset Email/Kata Sandi belum diaktifkan di pengaturan Firebase Console. Gunakan "Masuk dengan Google".',
+        };
+      }
+      if (code === 'auth/invalid-email') {
+        return { ok: false, error: 'Format alamat email tidak valid.' };
+      }
+      if (code === 'auth/user-not-found') {
+        return {
+          ok: false,
+          error:
+            'Email ini belum terdaftar dengan kata sandi. Jika Anda sebelumnya masuk via Google, silakan klik "Masuk dengan Google".',
+        };
+      }
+      if (code === 'auth/too-many-requests') {
+        return {
+          ok: false,
+          error: 'Terlalu banyak permintaan reset kata sandi. Coba lagi beberapa menit lagi.',
+        };
+      }
+      return {
+        ok: false,
+        error: 'Tidak dapat mengirim email reset kata sandi. Pastikan email terdaftar dengan kata sandi.',
+      };
+    }
+  };
+
+  const handleResendVerification = async (): Promise<{ ok: boolean; error?: string }> => {
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      return { ok: false, error: 'Silakan masuk ke akun Anda terlebih dahulu.' };
+    }
+    if (fbUser.emailVerified) {
+      return { ok: true };
+    }
+    try {
+      await sendEmailVerification(fbUser);
+      showToast('Link verifikasi telah dikirim ulang ke email Anda.');
+      return { ok: true };
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'auth/too-many-requests') {
+        return { ok: false, error: 'Terlalu sering mengirim ulang. Tunggu beberapa saat lalu cek Inbox/Spam.' };
+      }
+      return { ok: false, error: 'Gagal mengirim ulang email verifikasi.' };
+    }
+  };
+
+  const handleCheckVerification = async (): Promise<{ ok: boolean; verified: boolean; error?: string }> => {
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      return { ok: false, verified: false, error: 'Sesi akun belum aktif.' };
+    }
+    try {
+      await fbUser.reload();
+      const refreshed = auth.currentUser;
+      const isNowVerified = Boolean(refreshed?.emailVerified);
+      setEmailVerifiedState(isNowVerified);
+      if (isNowVerified && refreshed) {
+        await refreshed.getIdToken(true);
+        const email = (refreshed.email ?? '').toLowerCase();
+        if (isBootstrappedAdminEmail(email)) {
+          await updateDoc(doc(db, 'users', refreshed.uid), {
+            role: 'admin',
+            tierLabel: 'Administrator',
+            active: true,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        showToast('Email Anda sudah terverifikasi!');
+      }
+      return { ok: true, verified: isNowVerified };
+    } catch {
+      return { ok: false, verified: false, error: 'Gagal memeriksa status verifikasi email.' };
     }
   };
 
@@ -748,7 +1093,7 @@ export default function App() {
     storeName: string
   ): Promise<{ ok: boolean; error?: string }> => {
     if (!firebaseUser || !currentUser) {
-      return { ok: false, error: 'Silakan masuk dengan Google terlebih dahulu.' };
+      return { ok: false, error: 'Silakan masuk ke akun Anda terlebih dahulu.' };
     }
     if (currentUser.role !== 'pelanggan') {
       return { ok: false, error: 'Akun ini sudah terdaftar sebagai Reseller atau Admin.' };
@@ -787,7 +1132,14 @@ export default function App() {
     showToast('Anda telah keluar dari akun.');
   };
 
-  const handleNavigate = (screen: ActiveScreen) => {
+  const handleNavigate = (
+    screen: ActiveScreen,
+    loginOptions?: { mode?: 'login' | 'register'; accountType?: 'pelanggan' | 'reseller' }
+  ) => {
+    if (screen === 'login') {
+      setLoginDefaultMode(loginOptions?.mode ?? 'login');
+      setLoginDefaultAccountType(loginOptions?.accountType ?? 'pelanggan');
+    }
     if (screen === 'reseller') {
       if (
         !currentUser ||
@@ -795,11 +1147,15 @@ export default function App() {
         currentUser.resellerStatus !== 'approved' ||
         !currentUser.active
       ) {
+        setLoginDefaultMode('login');
+        setLoginDefaultAccountType('reseller');
         setActiveScreen('login');
         return;
       }
     }
     if (screen === 'admin' && currentUser?.role !== 'admin') {
+      setLoginDefaultMode('login');
+      setLoginDefaultAccountType('pelanggan');
       setActiveScreen('login');
       return;
     }
@@ -815,13 +1171,13 @@ export default function App() {
     paymentChannel: TripayChannel;
   }): Promise<{ ok: boolean; error?: string; order?: RobuxOrder }> => {
     if (!firebaseUser || !currentUser) {
-      return { ok: false, error: 'Silakan masuk dengan Google terlebih dahulu.' };
+      return { ok: false, error: 'Silakan masuk ke akun terlebih dahulu untuk melanjutkan pesanan.' };
     }
 
     if (dbPackages.length === 0) {
       return {
         ok: false,
-        error: 'Katalog database sedang menunggu inisialisasi pertama kali oleh Admin.',
+        error: 'Katalog toko sedang dipersiapkan. Silakan coba beberapa saat lagi.',
       };
     }
 
@@ -1040,7 +1396,7 @@ export default function App() {
       deliveryNote,
     };
 
-    showToast(`Pesanan ${orderId} tersimpan ke database.`);
+    showToast(`Pesanan ${orderId} berhasil dibuat.`);
     return { ok: true, order: uiOrder };
   };
 
@@ -1060,8 +1416,8 @@ export default function App() {
             ? robuxSources[0]?.groupId ?? PRIMARY_ROBLOX_GROUP_ID
             : order.sourceGroupId,
           deliveryNote: autoSuccess
-            ? `Webhook Tripay valid -> Payout Komunitas ${formatRobux(order.robuxAmount)} terkirim otomatis.`
-            : `Webhook Tripay valid (paid) -> Masuk antrean pengiriman Redis worker.`,
+            ? `Pembayaran terkonfirmasi -> Payout Komunitas ${formatRobux(order.robuxAmount)} terkirim otomatis.`
+            : `Pembayaran terkonfirmasi -> Pesanan masuk antrean pengiriman.`,
           updatedAt: serverTimestamp(),
         })
       );
@@ -1079,12 +1435,12 @@ export default function App() {
         timestamp: serverTimestamp(),
         timestampLabel: formatNow(),
         actorId: firebaseUser.uid,
-        actor: 'Tripay Webhook',
+        actor: 'Pembayaran Tripay',
         action: autoSuccess ? 'WEBHOOK_PAID_AND_SENT' : 'WEBHOOK_PAID_QUEUED',
         target: orderId,
-        detail: `Pembayaran ${order.tripayReference} tervalidasi.`,
+        detail: `Pembayaran ${order.tripayReference} terkonfirmasi.`,
       });
-      showToast(`Webhook Tripay ${orderId} tervalidasi.`);
+      showToast(`Pembayaran pesanan ${orderId} terkonfirmasi.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
     }
@@ -1213,7 +1569,7 @@ export default function App() {
       await updateDoc(doc(db, 'orders', orderId), {
         deliveryQueueAttempts: nextAttempts,
         status: 'processing',
-        deliveryNote: `Percobaan ulang antrean (${nextAttempts}/${order.maxAttempts}) dijadwalkan ke worker.`,
+        deliveryNote: `Percobaan ulang pengiriman (${nextAttempts}/${order.maxAttempts}) sedang diproses.`,
         updatedAt: serverTimestamp(),
       });
 
@@ -1398,7 +1754,7 @@ export default function App() {
         basePrice: payload.basePrice,
         silverPrice: payload.silverPrice,
         goldPrice: payload.goldPrice,
-        imageUrl: '/src/assets/images/robux_pack_mega_1796103818535.jpg',
+        imageUrl: ROBUX_ICON_URL,
         description: `Paket top-up ${payload.name} resmi Roblox untuk semua metode pengiriman.`,
         available: true,
         updatedAt: serverTimestamp(),
@@ -1578,9 +1934,17 @@ export default function App() {
         <LoginScreen
           authReady={authReady}
           currentUser={currentUser}
+          emailVerified={emailVerifiedState}
+          initialMode={loginDefaultMode}
+          initialAccountType={loginDefaultAccountType}
           isDark={isDark}
           onToggleDarkMode={handleToggleDarkMode}
           onGoogleLogin={handleGoogleLogin}
+          onEmailLogin={handleEmailLogin}
+          onEmailRegister={handleEmailRegister}
+          onPasswordReset={handlePasswordReset}
+          onResendVerification={handleResendVerification}
+          onCheckVerification={handleCheckVerification}
           onApplyResellerFromCurrent={handleApplyResellerFromCurrent}
           onLogout={handleLogout}
           onBackToCatalog={() => handleNavigate('katalog')}
@@ -1590,6 +1954,7 @@ export default function App() {
       {activeScreen === 'katalog' && (
         <KatalogProdukScreen
           currentUser={currentUser}
+          emailVerified={emailVerifiedState}
           packages={packages}
           orders={orders}
           vouchers={vouchers}
@@ -1597,6 +1962,11 @@ export default function App() {
           onToggleDarkMode={handleToggleDarkMode}
           onCreateOrder={handleCreateOrder}
           onQuickGoogleSignIn={() => handleGoogleLogin({ stayOnCatalog: true })}
+          onQuickEmailLogin={(creds) => handleEmailLogin({ ...creds, stayOnCatalog: true })}
+          onQuickEmailRegister={(payload) => handleEmailRegister({ ...payload, stayOnCatalog: true })}
+          onQuickPasswordReset={handlePasswordReset}
+          onResendVerification={handleResendVerification}
+          onCheckVerification={handleCheckVerification}
           onSimulateTripayWebhook={(id) => void handleSimulateTripayWebhook(id)}
           onSubmitComplaint={(id, reason) => void handleSubmitComplaint(id, reason)}
           onNavigate={handleNavigate}

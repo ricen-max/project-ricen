@@ -128,8 +128,8 @@ export function PaymentInstructionPanel({
 
   if (order.paymentChannel === 'QRIS') {
     return (
-      <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-gutter-md flex flex-col items-center gap-3">
-        <div className="w-full flex items-center justify-between text-label-md border-b border-light-outline-variant/60 pb-2">
+      <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-3 sm:p-4 flex flex-col items-center gap-3">
+        <div className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 text-label-md border-b border-light-outline-variant/60 pb-2">
           <span className="font-display font-bold text-light-on-surface tracking-tight">
             QRIS · Standar Pembayaran Nasional
           </span>
@@ -138,13 +138,13 @@ export function PaymentInstructionPanel({
           </span>
         </div>
 
-        <div className="bg-white p-3 rounded-lg border border-light-outline-variant shadow-xs flex flex-col items-center gap-2">
+        <div className="bg-white p-2.5 sm:p-3 rounded-lg border border-light-outline-variant shadow-xs flex flex-col items-center gap-1.5">
           <p className="font-label text-label-sm text-[#191C1E] tracking-wide">
             RICEN PEDIA OFFICIAL
           </p>
           <svg
             viewBox="0 0 25 25"
-            className="w-44 h-44"
+            className="w-36 h-36 sm:w-44 sm:h-44"
             role="img"
             aria-label={`Kode QRIS untuk pembayaran ${order.id} sebesar ${formatRupiah(order.totalPaid)}`}
           >
@@ -162,9 +162,9 @@ export function PaymentInstructionPanel({
           </p>
         </div>
 
-        <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-label-md">
-          <span className="font-mono text-light-on-surface truncate">
-            Ref QRIS: {order.tripayPayCode}
+        <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-label-sm sm:text-label-md">
+          <span className="font-mono text-light-on-surface break-all">
+            Ref: {order.tripayPayCode}
           </span>
           <button
             type="button"
@@ -175,10 +175,14 @@ export function PaymentInstructionPanel({
           </button>
         </div>
 
-        <ol className="w-full text-label-sm text-light-on-surface-variant list-decimal list-inside space-y-1">
+        <ol className="w-full text-label-sm text-light-on-surface-variant list-decimal list-inside space-y-1 leading-relaxed">
           <li>Buka aplikasi e-wallet (DANA, OVO, GoPay, ShopeePay) atau mobile banking.</li>
           <li>Pilih menu Scan QRIS dan arahkan kamera ke kode QR di atas.</li>
-          <li>Pastikan merchant tertera <span className="font-label text-light-on-surface">RICEN PEDIA OFFICIAL</span> dengan nominal {formatRupiah(order.totalPaid)}.</li>
+          <li>
+            Pastikan merchant tertera{' '}
+            <span className="font-label text-light-on-surface">RICEN PEDIA OFFICIAL</span> dengan
+            nominal {formatRupiah(order.totalPaid)}.
+          </li>
         </ol>
       </div>
     );
@@ -191,40 +195,40 @@ export function PaymentInstructionPanel({
   ) {
     const bankMeta = VA_BANK_META[order.paymentChannel];
     return (
-      <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-gutter-md flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-light-outline-variant/60 pb-2">
-          <div>
+      <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-3 sm:p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant/60 pb-2">
+          <div className="min-w-0">
             <span className="font-label text-label-sm text-light-on-surface-variant block">
               Virtual Account Pembayaran
             </span>
-            <span className="font-headline text-title-md text-light-on-surface">
+            <span className="font-headline text-title-md text-light-on-surface block truncate">
               {bankMeta.bankName}
             </span>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-mono text-label-md font-semibold">
+          <span className="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-mono text-label-sm font-semibold shrink-0">
             {bankMeta.bankCode}
           </span>
         </div>
 
-        <div className="p-3 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-3">
+        <div className="p-3 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="min-w-0">
             <span className="font-label text-label-sm text-light-on-surface-variant block">
-              Nomor Virtual Account (Kode Perusahaan {bankMeta.prefix})
+              Nomor Virtual Account (Kode {bankMeta.prefix})
             </span>
-            <span className="font-mono text-title-lg font-bold text-light-primary tracking-wide break-all">
+            <span className="font-mono text-title-md sm:text-title-lg font-bold text-light-primary tracking-wide break-all">
               {order.tripayPayCode}
             </span>
           </div>
           <button
             type="button"
             onClick={() => onCopy(order.tripayPayCode)}
-            className="px-3 py-2 min-h-9 rounded-md border border-light-primary text-light-primary hover:bg-light-surface-variant font-label text-label-md shrink-0 cursor-pointer"
+            className="px-3 py-2 min-h-9 rounded-md border border-light-primary text-light-primary hover:bg-light-surface-variant font-label text-label-md shrink-0 cursor-pointer self-start sm:self-center"
           >
             {copiedText === order.tripayPayCode ? 'Tersalin' : 'Salin VA'}
           </button>
         </div>
 
-        <div className="text-label-sm text-light-on-surface-variant">
+        <div className="text-label-sm text-light-on-surface-variant leading-relaxed">
           <p className="font-label text-light-on-surface mb-1">Cara Pembayaran {bankMeta.bankCode}:</p>
           <ol className="list-decimal list-inside space-y-1">
             {bankMeta.steps.map((step) => (
@@ -237,8 +241,8 @@ export function PaymentInstructionPanel({
   }
 
   return (
-    <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-gutter-md text-body-md flex items-center gap-3">
-      <span className="material-symbols-outlined text-success text-[22px]" aria-hidden="true">
+    <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-3.5 text-body-md flex items-center gap-3">
+      <span className="material-symbols-outlined text-success text-[22px] shrink-0" aria-hidden="true">
         account_balance_wallet
       </span>
       <div>

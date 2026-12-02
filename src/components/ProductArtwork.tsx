@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatRobux } from '../data/seedData';
+import { ROBUX_ICON_URL, formatRobux } from '../data/seedData';
 import type { RobuxPackage } from '../types/ricen';
 
 interface ProductArtworkProps {
@@ -7,34 +7,32 @@ interface ProductArtworkProps {
   className?: string;
 }
 
-export function ProductArtwork({ pkg, className = 'w-full aspect-[4/3]' }: ProductArtworkProps) {
+export function ProductArtwork({ pkg, className = 'w-12 h-12' }: ProductArtworkProps) {
   const [imgError, setImgError] = useState(false);
+  const src = ROBUX_ICON_URL;
 
-  if (pkg.imageUrl && !imgError) {
+  if (!imgError) {
     return (
-      <div className={`${className} overflow-hidden bg-light-surface-container-low relative`}>
+      <div
+        className={`${className} overflow-hidden rounded-lg bg-white border border-light-outline-variant p-1 flex items-center justify-center shrink-0`}
+      >
         <img
-          src={pkg.imageUrl}
+          src={src}
           alt={pkg.name}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+          className="w-full h-full object-contain"
         />
       </div>
     );
   }
 
   return (
-    <div className={`${className} overflow-hidden bg-light-surface-container-low relative flex flex-col items-center justify-center p-gutter-lg border-b border-light-surface-container`}>
-      <div className="w-16 h-16 rounded-xl bg-light-primary text-light-on-primary flex items-center justify-center font-display font-bold text-title-lg tracking-tight shadow-sm mb-gutter-sm">
-        R$
-      </div>
-      <span className="font-mono text-title-md font-semibold text-light-on-surface tabular-nums">
-        {formatRobux(pkg.robuxAmount)}
-      </span>
-      <span className="font-label text-label-sm text-light-on-surface-variant">
-        Roblox Official Currency
-      </span>
+    <div
+      className={`${className} rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center font-display font-bold text-label-md shrink-0`}
+      aria-label={formatRobux(pkg.robuxAmount)}
+    >
+      R$
     </div>
   );
 }

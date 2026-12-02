@@ -72,6 +72,7 @@ export function DashboardResellerScreen({
   const activePkg = availablePackages.find((p) => p.id === selectedPkgId) ?? availablePackages[0];
   const [robloxInput, setRobloxInput] = useState('');
   const [robloxCheck, setRobloxCheck] = useState<RobloxUsernameCheck | null>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [checkingRoblox, setCheckingRoblox] = useState(false);
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethodType>('payout_komunitas');
   const [gamepassInput, setGamepassInput] = useState('');
@@ -138,6 +139,7 @@ export function DashboardResellerScreen({
         });
         return;
       }
+      setAvatarFailed(false);
       setRobloxCheck(res.result);
     } finally {
       setCheckingRoblox(false);
@@ -176,6 +178,7 @@ export function DashboardResellerScreen({
         });
         return;
       }
+      setAvatarFailed(false);
       verifiedUser = checkRes.result;
       setRobloxCheck(verifiedUser);
     }
@@ -605,22 +608,9 @@ export function DashboardResellerScreen({
               <form onSubmit={handleInstantOrderSubmit} className="flex flex-col gap-gutter-md">
                 {/* 1. Username Roblox */}
                 <div className="flex flex-col gap-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-label text-label-md text-light-on-surface">
-                      1. Username Roblox Pembeli (Tanpa Password/Cookie)
-                    </span>
-                    <a
-                      href={PRIMARY_ROBLOX_GROUP_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-label text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
-                    >
-                      <span>Grup {PRIMARY_ROBLOX_GROUP_NAME}</span>
-                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                        open_in_new
-                      </span>
-                    </a>
-                  </div>
+                  <span className="font-label text-label-md text-light-on-surface">
+                    1. Username Roblox Pembeli (Tanpa Password/Cookie)
+                  </span>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
@@ -635,28 +625,33 @@ export function DashboardResellerScreen({
                       onClick={() => void handleValidateUsername()}
                       className="px-4 py-2 min-h-10 rounded-md border border-light-primary text-light-primary hover:bg-light-surface-variant disabled:opacity-60 font-label text-label-md whitespace-nowrap cursor-pointer"
                     >
-                      {checkingRoblox ? 'Mengecek Roblox...' : 'Cek Username Roblox'}
+                      {checkingRoblox ? 'Mengecek...' : 'Cek Username'}
                     </button>
                   </div>
                   {robloxCheck && (
-                    <div className="text-label-md flex flex-col gap-1">
-                      <p className={robloxCheck.isGroupMember === false ? 'text-warning' : 'text-success'}>
-                        Terverifikasi: @{robloxCheck.username} (UID {robloxCheck.robloxUserId}) ·{' '}
-                        {formatRobloxGroupStatus(robloxCheck)}
-                      </p>
-                      {robloxCheck.isGroupMember === false && (
-                        <a
-                          href={PRIMARY_ROBLOX_GROUP_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="self-start font-label text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
-                        >
-                          <span>Gabung Grup {PRIMARY_ROBLOX_GROUP_NAME}</span>
-                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                            open_in_new
-                          </span>
-                        </a>
+                    <div className="mt-1 p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center gap-3">
+                      {robloxCheck.avatarUrl && !avatarFailed ? (
+                        <img
+                          src={robloxCheck.avatarUrl}
+                          alt={`Avatar ${robloxCheck.username}`}
+                          referrerPolicy="no-referrer"
+                          onError={() => setAvatarFailed(true)}
+                          className="w-11 h-11 rounded-lg object-cover bg-light-surface-container border border-light-outline-variant shrink-0"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-lg bg-light-primary text-light-on-primary font-display font-bold flex items-center justify-center shrink-0">
+                          {robloxCheck.displayName.slice(0, 2).toUpperCase()}
+                        </div>
                       )}
+                      <div className="min-w-0">
+                        <p className="font-label text-label-sm text-success">Profil ditemukan</p>
+                        <p className="font-label text-label-md text-light-on-surface truncate">
+                          {robloxCheck.displayName} (@{robloxCheck.username})
+                        </p>
+                        <p className="font-mono text-label-sm text-light-on-surface-variant">
+                          UID {robloxCheck.robloxUserId}
+                        </p>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -728,10 +723,63 @@ export function DashboardResellerScreen({
                     ))}
                   </div>
 
+                  {deliveryMethod === 'payout_komunitas' && (
+                    <div className="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2 mt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-label text-label-md text-light-on-surface">
+                          Syarat Payout Komunitas: Join Grup {PRIMARY_ROBLOX_GROUP_NAME}
+                        </span>
+                        <a
+                          href={PRIMARY_ROBLOX_GROUP_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-label text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Gabung Grup</span>
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            open_in_new
+                          </span>
+                        </a>
+                      </div>
+                      {robloxCheck ? (
+                        <div className="text-label-sm">
+                          <p
+                            className={
+                              robloxCheck.groupEligible
+                                ? 'text-success'
+                                : robloxCheck.isGroupMember === false
+                                  ? 'text-warning'
+                                  : 'text-light-on-surface-variant'
+                            }
+                          >
+                            {formatRobloxGroupStatus(robloxCheck)}
+                          </p>
+                          {robloxCheck.isGroupMember === false && (
+                            <a
+                              href={PRIMARY_ROBLOX_GROUP_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline mt-1"
+                            >
+                              <span>Gabung Grup {PRIMARY_ROBLOX_GROUP_NAME} Sekarang</span>
+                              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                open_in_new
+                              </span>
+                            </a>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-label-sm text-light-on-surface-variant">
+                          Pastikan akun pembeli sudah bergabung minimal 14 hari di grup sebelum melakukan payout.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   {deliveryMethod === 'gamepass' && (
                     <div className="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2 mt-1">
                       <p className="text-label-md text-light-on-surface">
-                        Nominal Gamepass kotor (setelah potongan ~30%):{' '}
+                        Nominal Gamepass kotor (mengikuti pajak resmi 30% Roblox):{' '}
                         <span className="font-mono font-semibold text-light-primary">
                           {calculateGamepassGrossRobux(activePkg.robuxAmount)} R$
                         </span>
@@ -760,6 +808,15 @@ export function DashboardResellerScreen({
                           Gamepass ID {gamepassCheck.gamepassId} terverifikasi ({gamepassCheck.detectedPriceRobux} R$).
                         </p>
                       )}
+                      <p className="text-label-sm text-light-on-surface-variant">
+                        Metode Gamepass tidak perlu bergabung ke grup komunitas.
+                      </p>
+                    </div>
+                  )}
+
+                  {deliveryMethod === 'via_username' && (
+                    <div className="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant text-label-sm text-light-on-surface-variant mt-1">
+                      Tanpa kata sandi maupun cookie akun Roblox, dan tidak perlu bergabung ke grup komunitas.
                     </div>
                   )}
                 </div>

@@ -54,6 +54,7 @@ export interface RobloxUsernameCheck {
   username: string;
   robloxUserId: number;
   displayName: string;
+  avatarUrl?: string;
   isGroupMember?: boolean;
   joinedGroupDays: number | null;
   groupEligible: boolean;

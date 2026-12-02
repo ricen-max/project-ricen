@@ -34,10 +34,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           <div className="max-w-md w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-xl shadow-sm flex flex-col items-center text-center gap-gutter-md">
             <BrandLogo className="w-14 h-14" />
             <h1 className="font-headline text-headline-sm text-light-on-surface">
-              Koneksi Database Memerlukan Muat Ulang
+              Halaman Memerlukan Muat Ulang
             </h1>
             <p className="font-body text-body-md text-light-on-surface-variant">
-              Terjadi kendala izin atau sinkronisasi Firestore. Muat ulang halaman untuk mencoba kembali.
+              Terjadi kendala saat memuat data toko. Silakan muat ulang halaman untuk mencoba kembali.
             </p>
             <button
               type="button"

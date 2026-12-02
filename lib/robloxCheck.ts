@@ -125,6 +125,29 @@ export async function verifyRobloxUsernameAndGroup(
     let groupEligible = false;
     let groupRoleName: string | undefined;
     let verificationMode: 'open_cloud' | 'public_api' = 'public_api';
+    let avatarUrl: string | undefined;
+
+    // Best-effort avatar headshot thumbnail lookup
+    try {
+      const thumbRes = await fetch(
+        `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${matchedUser.id}&size=150x150&format=Png&isCircular=false`,
+        {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(5000),
+        }
+      );
+      if (thumbRes.ok) {
+        const thumbJson = (await thumbRes.json()) as {
+          data?: Array<{ imageUrl?: string; state?: string }>;
+        };
+        const candidate = thumbJson.data?.[0]?.imageUrl;
+        if (typeof candidate === 'string' && candidate.startsWith('https://')) {
+          avatarUrl = candidate;
+        }
+      }
+    } catch {
+      // ignore avatar fetch timeout and keep fallback initials
+    }
 
     // Best-effort group name lookup
     try {
@@ -253,6 +276,7 @@ export async function verifyRobloxUsernameAndGroup(
           username: matchedUser.name,
           robloxUserId: matchedUser.id,
           displayName: matchedUser.displayName || matchedUser.name,
+          avatarUrl,
           isGroupMember,
           joinedGroupDays,
           groupEligible,
