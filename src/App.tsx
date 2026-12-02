@@ -26,6 +26,8 @@ import {
   INITIAL_ROBUX_SOURCES,
   INITIAL_USERS,
   INITIAL_VOUCHERS,
+  PRIMARY_ROBLOX_GROUP_ID,
+  PRIMARY_ROBLOX_GROUP_NAME,
   formatRobux,
   formatRupiah,
 } from './data/seedData';
@@ -411,7 +413,18 @@ export default function App() {
 
         const configRef = doc(db, 'config', 'seed_v1');
         const configSnap = await getDoc(configRef);
-        if (configSnap.exists()) return;
+        if (configSnap.exists()) {
+          const primarySrcRef = doc(db, 'robuxSources', 'SRC-01');
+          const primarySrcSnap = await getDoc(primarySrcRef);
+          if (primarySrcSnap.exists() && primarySrcSnap.data()?.groupId === '34819204') {
+            await updateDoc(primarySrcRef, {
+              groupId: PRIMARY_ROBLOX_GROUP_ID,
+              groupName: `${PRIMARY_ROBLOX_GROUP_NAME} (Utama)`,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          return;
+        }
 
         const batch = writeBatch(db);
 
@@ -890,7 +903,10 @@ export default function App() {
 
     const createdAtLabel = formatNow();
     const expiresAt = formatExpiry();
-    const sourceGroupId = initialStatus === 'success' ? '34819204' : undefined;
+    const sourceGroupId =
+      initialStatus === 'success'
+        ? robuxSources[0]?.groupId ?? PRIMARY_ROBLOX_GROUP_ID
+        : undefined;
 
     const firestoreOrderPayload = stripUndefined({
       id: orderId,
@@ -1040,7 +1056,9 @@ export default function App() {
         stripUndefined({
           status: autoSuccess ? 'success' : 'processing',
           deliveryQueueAttempts: 1,
-          sourceGroupId: autoSuccess ? '34819204' : order.sourceGroupId,
+          sourceGroupId: autoSuccess
+            ? robuxSources[0]?.groupId ?? PRIMARY_ROBLOX_GROUP_ID
+            : order.sourceGroupId,
           deliveryNote: autoSuccess
             ? `Webhook Tripay valid -> Payout Komunitas ${formatRobux(order.robuxAmount)} terkirim otomatis.`
             : `Webhook Tripay valid (paid) -> Masuk antrean pengiriman Redis worker.`,

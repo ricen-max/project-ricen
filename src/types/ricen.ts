@@ -54,8 +54,13 @@ export interface RobloxUsernameCheck {
   username: string;
   robloxUserId: number;
   displayName: string;
-  joinedGroupDays: number;
+  isGroupMember?: boolean;
+  joinedGroupDays: number | null;
   groupEligible: boolean;
+  groupId?: string;
+  groupName?: string;
+  groupRoleName?: string;
+  verificationMode?: 'open_cloud' | 'public_api';
   verifiedAt: string;
 }
 

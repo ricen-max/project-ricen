@@ -17,6 +17,10 @@ export const RICEN_LOGO_URL =
 export const HERO_ROBUX_IMAGE = '/src/assets/images/hero_robux_storefront_1796103817533.jpg';
 export const DELIVERY_METHODS_IMAGE = '/src/assets/images/robux_delivery_methods_1796103818577.jpg';
 
+export const PRIMARY_ROBLOX_GROUP_ID = '35482017';
+export const PRIMARY_ROBLOX_GROUP_NAME = 'The Party Never Ends Studios';
+export const PRIMARY_ROBLOX_GROUP_URL = 'https://www.roblox.com/share/g/35482017';
+
 export function formatRupiah(amount: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
@@ -55,7 +59,7 @@ export const DELIVERY_METHOD_META: Record<
     shortLabel: 'Payout Komunitas',
     speed: 'Otomatis / Konfirmasi Admin',
     description:
-      'Dikirim langsung dari saldo Robux komunitas toko. Wajib sudah bergabung minimal 14 hari di grup Roblox Ricen Pedia agar cair instan.',
+      'Dikirim langsung dari saldo Robux komunitas toko. Wajib sudah bergabung minimal 14 hari di grup The Party Never Ends Studios (ID 35482017) agar cair instan.',
     requiresGamepass: false,
   },
   gamepass: {
@@ -78,34 +82,60 @@ export const DELIVERY_METHOD_META: Record<
   },
 };
 
-export function validateRobloxUsernameMock(rawUsername: string): RobloxUsernameCheck | null {
+export async function validateRobloxUsernameReal(
+  rawUsername: string
+): Promise<{ ok: boolean; error?: string; result?: RobloxUsernameCheck }> {
   const clean = rawUsername.trim().replace(/^@/, '');
-  if (clean.length < 3 || !/^[a-zA-Z0-9_]+$/.test(clean)) {
-    return null;
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(clean)) {
+    return {
+      ok: false,
+      error: 'Username Roblox harus 3–20 karakter (huruf, angka, atau underscore).',
+    };
   }
 
-  let hash = 0;
-  for (let i = 0; i < clean.length; i += 1) {
-    hash = (hash * 31 + clean.charCodeAt(i)) % 900000000;
+  try {
+    const res = await fetch('/api/roblox/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: clean }),
+    });
+
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      result?: RobloxUsernameCheck;
+    };
+
+    if (!res.ok || !data.ok || !data.result) {
+      return {
+        ok: false,
+        error: data.error ?? 'Username Roblox tidak ditemukan atau gagal diverifikasi.',
+      };
+    }
+
+    return { ok: true, result: data.result };
+  } catch {
+    return {
+      ok: false,
+      error: 'Gagal terhubung ke server verifikasi Roblox. Silakan coba lagi.',
+    };
   }
-  const robloxUserId = 100000000 + hash;
+}
 
-  // Deterministic realistic group tenure for testing both eligible & pending-admin cases
-  const joinedGroupDays = clean.toLowerCase().includes('baru') ? 4 : 18 + (hash % 40);
-  const groupEligible = joinedGroupDays >= 14;
+export function formatRobloxGroupStatus(check: RobloxUsernameCheck): string {
+  const gName = check.groupName ?? PRIMARY_ROBLOX_GROUP_NAME;
+  const gId = check.groupId ?? PRIMARY_ROBLOX_GROUP_ID;
 
-  return {
-    username: clean,
-    robloxUserId,
-    displayName: clean.charAt(0).toUpperCase() + clean.slice(1),
-    joinedGroupDays,
-    groupEligible,
-    verifiedAt: new Date().toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }),
-  };
+  if (check.isGroupMember === false) {
+    return `Belum bergabung ke komunitas ${gName} (ID ${gId}). Gabung grup terlebih dahulu atau pilih Gamepass / Via Username.`;
+  }
+  if (check.groupEligible && typeof check.joinedGroupDays === 'number') {
+    return `Anggota ${gName} selama ${check.joinedGroupDays} hari (Siap Payout Komunitas otomatis)`;
+  }
+  if (typeof check.joinedGroupDays === 'number') {
+    return `Baru bergabung di ${gName} ${check.joinedGroupDays} hari (< 14 hari) — Gunakan Gamepass / Via Username atau tunggu 14 hari.`;
+  }
+  return `Terdaftar di ${gName}${check.groupRoleName ? ` (${check.groupRoleName})` : ''} · Cek 14 hari otomatis memerlukan Open Cloud API Key atau konfirmasi admin.`;
 }
 
 export function verifyGamepassInput(
@@ -407,8 +437,8 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
 export const INITIAL_ROBUX_SOURCES: RobuxSource[] = [
   {
     id: 'SRC-01',
-    groupName: 'Komunitas Utama Ricen Pedia',
-    groupId: '34819204',
+    groupName: 'The Party Never Ends Studios (Utama)',
+    groupId: '35482017',
     balanceRobux: 18400,
     lowThresholdRobux: 5000,
   },
@@ -510,7 +540,7 @@ export const INITIAL_ORDERS: RobuxOrder[] = [
     status: 'success',
     deliveryQueueAttempts: 1,
     maxAttempts: 3,
-    sourceGroupId: '34819204',
+    sourceGroupId: '35482017',
     deliveryNote: 'Payout Komunitas otomatis berhasil dikirim ke akun RizqyBloxID.',
   },
   {
@@ -662,7 +692,7 @@ export const INITIAL_ORDERS: RobuxOrder[] = [
     status: 'success',
     deliveryQueueAttempts: 1,
     maxAttempts: 3,
-    sourceGroupId: '34819204',
+    sourceGroupId: '35482017',
     deliveryNote: 'Payout Komunitas otomatis 4.500 R$ berhasil dikirim ke @NadiaVIP_RBX.',
   },
   {
@@ -776,7 +806,7 @@ export const INITIAL_ORDERS: RobuxOrder[] = [
     status: 'success',
     deliveryQueueAttempts: 1,
     maxAttempts: 3,
-    sourceGroupId: '34819204',
+    sourceGroupId: '35482017',
     deliveryNote: 'Payout Komunitas otomatis 800 R$ berhasil dikirim ke @VanoBloxID.',
   },
   {
@@ -837,7 +867,7 @@ export const INITIAL_ORDERS: RobuxOrder[] = [
     status: 'success',
     deliveryQueueAttempts: 1,
     maxAttempts: 3,
-    sourceGroupId: '34819204',
+    sourceGroupId: '35482017',
     deliveryNote: 'Payout Komunitas 1.700 R$ terkirim ke @BagasProPlayz setelah webhook BCA VA valid.',
     complaint: {
       reason: 'Sempat mengira Robux belum masuk, ternyata sudah tampil di saldo Roblox setelah relog.',
@@ -1056,7 +1086,7 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
     actor: 'System Worker (Redis)',
     action: 'PAYOUT_SUCCESS',
     target: 'RP-RBX-8841',
-    detail: '800 R$ dikirim dari Komunitas Utama Ricen Pedia (34819204) ke @RizqyBloxID.',
+    detail: '800 R$ dikirim dari Komunitas Utama Ricen Pedia (35482017) ke @RizqyBloxID.',
   },
   {
     id: 'AUD-502',

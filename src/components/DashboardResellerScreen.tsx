@@ -1,10 +1,13 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
   DELIVERY_METHOD_META,
+  PRIMARY_ROBLOX_GROUP_NAME,
+  PRIMARY_ROBLOX_GROUP_URL,
   calculateGamepassGrossRobux,
   formatRobux,
+  formatRobloxGroupStatus,
   formatRupiah,
-  validateRobloxUsernameMock,
+  validateRobloxUsernameReal,
   verifyGamepassInput,
 } from '../data/seedData';
 import type {
@@ -69,6 +72,7 @@ export function DashboardResellerScreen({
   const activePkg = availablePackages.find((p) => p.id === selectedPkgId) ?? availablePackages[0];
   const [robloxInput, setRobloxInput] = useState('');
   const [robloxCheck, setRobloxCheck] = useState<RobloxUsernameCheck | null>(null);
+  const [checkingRoblox, setCheckingRoblox] = useState(false);
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethodType>('payout_komunitas');
   const [gamepassInput, setGamepassInput] = useState('');
   const [gamepassCheck, setGamepassCheck] = useState<GamepassCheckResult | null>(null);
@@ -120,18 +124,24 @@ export function DashboardResellerScreen({
     );
   }, [userMutations, mutationFilter]);
 
-  const handleValidateUsername = () => {
+  const handleValidateUsername = async () => {
+    if (checkingRoblox) return;
     setOrderFeedback(null);
-    const res = validateRobloxUsernameMock(robloxInput);
-    if (!res) {
-      setRobloxCheck(null);
-      setOrderFeedback({
-        type: 'error',
-        message: 'Username Roblox minimal 3 karakter alfanumerik atau underscore.',
-      });
-      return;
+    setCheckingRoblox(true);
+    try {
+      const res = await validateRobloxUsernameReal(robloxInput);
+      if (!res.ok || !res.result) {
+        setRobloxCheck(null);
+        setOrderFeedback({
+          type: 'error',
+          message: res.error ?? 'Username Roblox tidak ditemukan.',
+        });
+        return;
+      }
+      setRobloxCheck(res.result);
+    } finally {
+      setCheckingRoblox(false);
     }
-    setRobloxCheck(res);
   };
 
   const handleValidateGamepass = () => {
@@ -151,19 +161,22 @@ export function DashboardResellerScreen({
 
   const handleInstantOrderSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!activePkg) return;
+    if (!activePkg || checkingRoblox) return;
     setOrderFeedback(null);
 
     let verifiedUser = robloxCheck;
-    if (!verifiedUser || verifiedUser.username.toLowerCase() !== robloxInput.trim().toLowerCase()) {
-      verifiedUser = validateRobloxUsernameMock(robloxInput);
-      if (!verifiedUser) {
+    if (!verifiedUser || verifiedUser.username.toLowerCase() !== robloxInput.trim().replace(/^@/, '').toLowerCase()) {
+      setCheckingRoblox(true);
+      const checkRes = await validateRobloxUsernameReal(robloxInput);
+      setCheckingRoblox(false);
+      if (!checkRes.ok || !checkRes.result) {
         setOrderFeedback({
           type: 'error',
-          message: 'Mohon validasi Username Roblox tujuan sebelum memesan.',
+          message: checkRes.error ?? 'Mohon validasi Username Roblox tujuan sebelum memesan.',
         });
         return;
       }
+      verifiedUser = checkRes.result;
       setRobloxCheck(verifiedUser);
     }
 
@@ -592,32 +605,59 @@ export function DashboardResellerScreen({
               <form onSubmit={handleInstantOrderSubmit} className="flex flex-col gap-gutter-md">
                 {/* 1. Username Roblox */}
                 <div className="flex flex-col gap-1.5">
-                  <span className="font-label text-label-md text-light-on-surface">
-                    1. Username Roblox Pembeli (Tanpa Password/Cookie)
-                  </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-label-md text-light-on-surface">
+                      1. Username Roblox Pembeli (Tanpa Password/Cookie)
+                    </span>
+                    <a
+                      href={PRIMARY_ROBLOX_GROUP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-label text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>Grup {PRIMARY_ROBLOX_GROUP_NAME}</span>
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                        open_in_new
+                      </span>
+                    </a>
+                  </div>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
                       value={robloxInput}
                       onChange={(e) => setRobloxInput(e.target.value)}
-                      placeholder="Contoh: RizqyBlox"
+                      placeholder="Masukkan username Roblox asli"
                       className="flex-1 min-h-10 px-3 py-2 rounded-md border border-light-outline-variant text-body-md focus:border-light-primary focus:outline-none"
                     />
                     <button
                       type="button"
-                      onClick={handleValidateUsername}
-                      className="px-4 py-2 min-h-10 rounded-md border border-light-primary text-light-primary font-label text-label-md whitespace-nowrap cursor-pointer"
+                      disabled={checkingRoblox}
+                      onClick={() => void handleValidateUsername()}
+                      className="px-4 py-2 min-h-10 rounded-md border border-light-primary text-light-primary hover:bg-light-surface-variant disabled:opacity-60 font-label text-label-md whitespace-nowrap cursor-pointer"
                     >
-                      Cek Username Roblox
+                      {checkingRoblox ? 'Mengecek Roblox...' : 'Cek Username Roblox'}
                     </button>
                   </div>
                   {robloxCheck && (
-                    <p className="text-label-md text-success">
-                      Terverifikasi: @{robloxCheck.username} (UID {robloxCheck.robloxUserId}) ·{' '}
-                      {robloxCheck.groupEligible
-                        ? `Anggota grup ${robloxCheck.joinedGroupDays} hari (Payout Komunitas siap)`
-                        : `Anggota grup ${robloxCheck.joinedGroupDays} hari (< 14 hari)`}
-                    </p>
+                    <div className="text-label-md flex flex-col gap-1">
+                      <p className={robloxCheck.isGroupMember === false ? 'text-warning' : 'text-success'}>
+                        Terverifikasi: @{robloxCheck.username} (UID {robloxCheck.robloxUserId}) ·{' '}
+                        {formatRobloxGroupStatus(robloxCheck)}
+                      </p>
+                      {robloxCheck.isGroupMember === false && (
+                        <a
+                          href={PRIMARY_ROBLOX_GROUP_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="self-start font-label text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Gabung Grup {PRIMARY_ROBLOX_GROUP_NAME}</span>
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            open_in_new
+                          </span>
+                        </a>
+                      )}
+                    </div>
                   )}
                 </div>
 

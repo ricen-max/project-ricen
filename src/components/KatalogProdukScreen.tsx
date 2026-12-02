@@ -3,10 +3,13 @@ import {
   DELIVERY_METHODS_IMAGE,
   DELIVERY_METHOD_META,
   HERO_ROBUX_IMAGE,
+  PRIMARY_ROBLOX_GROUP_NAME,
+  PRIMARY_ROBLOX_GROUP_URL,
   calculateGamepassGrossRobux,
   formatRobux,
+  formatRobloxGroupStatus,
   formatRupiah,
-  validateRobloxUsernameMock,
+  validateRobloxUsernameReal,
   verifyGamepassInput,
 } from '../data/seedData';
 import type {
@@ -97,12 +100,14 @@ export function KatalogProdukScreen({
   const [heroUsernameInput, setHeroUsernameInput] = useState('');
   const [verifiedRoblox, setVerifiedRoblox] = useState<RobloxUsernameCheck | null>(null);
   const [heroCheckError, setHeroCheckError] = useState<string | null>(null);
+  const [heroChecking, setHeroChecking] = useState(false);
 
   // Checkout modal state
   const [checkoutPkg, setCheckoutPkg] = useState<RobuxPackage | null>(null);
   const [checkoutUsername, setCheckoutUsername] = useState('');
   const [checkoutRobloxCheck, setCheckoutRobloxCheck] = useState<RobloxUsernameCheck | null>(null);
   const [checkoutUsernameError, setCheckoutUsernameError] = useState<string | null>(null);
+  const [checkoutChecking, setCheckoutChecking] = useState(false);
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethodType>('payout_komunitas');
   const [gamepassInput, setGamepassInput] = useState('');
   const [gamepassCheck, setGamepassCheck] = useState<GamepassCheckResult | null>(null);
@@ -158,16 +163,22 @@ export function KatalogProdukScreen({
     [orders, activeInvoiceId]
   );
 
-  const handleHeroUsernameCheck = (e: FormEvent) => {
+  const handleHeroUsernameCheck = async (e: FormEvent) => {
     e.preventDefault();
+    if (heroChecking) return;
     setHeroCheckError(null);
-    const res = validateRobloxUsernameMock(heroUsernameInput);
-    if (!res) {
-      setVerifiedRoblox(null);
-      setHeroCheckError('Username Roblox minimal 3 karakter (huruf, angka, atau underscore).');
-      return;
+    setHeroChecking(true);
+    try {
+      const res = await validateRobloxUsernameReal(heroUsernameInput);
+      if (!res.ok || !res.result) {
+        setVerifiedRoblox(null);
+        setHeroCheckError(res.error ?? 'Username Roblox tidak valid.');
+        return;
+      }
+      setVerifiedRoblox(res.result);
+    } finally {
+      setHeroChecking(false);
     }
-    setVerifiedRoblox(res);
   };
 
   const openCheckout = (pkg: RobuxPackage) => {
@@ -186,16 +197,22 @@ export function KatalogProdukScreen({
     setCheckoutError(null);
   };
 
-  const handleVerifyCheckoutUsername = () => {
+  const handleVerifyCheckoutUsername = async () => {
+    if (checkoutChecking) return;
     setCheckoutUsernameError(null);
-    const res = validateRobloxUsernameMock(checkoutUsername);
-    if (!res) {
-      setCheckoutRobloxCheck(null);
-      setCheckoutUsernameError('Username Roblox tidak valid. Gunakan minimal 3 karakter alfanumerik/underscore.');
-      return;
+    setCheckoutChecking(true);
+    try {
+      const res = await validateRobloxUsernameReal(checkoutUsername);
+      if (!res.ok || !res.result) {
+        setCheckoutRobloxCheck(null);
+        setCheckoutUsernameError(res.error ?? 'Username Roblox tidak valid atau tidak ditemukan.');
+        return;
+      }
+      setCheckoutRobloxCheck(res.result);
+      setVerifiedRoblox(res.result);
+    } finally {
+      setCheckoutChecking(false);
     }
-    setCheckoutRobloxCheck(res);
-    setVerifiedRoblox(res);
   };
 
   const handleVerifyGamepass = () => {
@@ -266,12 +283,15 @@ export function KatalogProdukScreen({
     }
 
     let activeCheck = checkoutRobloxCheck;
-    if (!activeCheck || activeCheck.username.toLowerCase() !== checkoutUsername.trim().toLowerCase()) {
-      activeCheck = validateRobloxUsernameMock(checkoutUsername);
-      if (!activeCheck) {
-        setCheckoutError('Mohon validasi Username Roblox Anda terlebih dahulu.');
+    if (!activeCheck || activeCheck.username.toLowerCase() !== checkoutUsername.trim().replace(/^@/, '').toLowerCase()) {
+      setCheckoutChecking(true);
+      const verifyRes = await validateRobloxUsernameReal(checkoutUsername);
+      setCheckoutChecking(false);
+      if (!verifyRes.ok || !verifyRes.result) {
+        setCheckoutError(verifyRes.error ?? 'Mohon validasi Username Roblox Anda terlebih dahulu.');
         return;
       }
+      activeCheck = verifyRes.result;
       setCheckoutRobloxCheck(activeCheck);
     }
 
@@ -483,23 +503,37 @@ export function KatalogProdukScreen({
                 </p>
 
                 {/* Quick Roblox Username Checker */}
-                <form onSubmit={handleHeroUsernameCheck} className="flex flex-col gap-2 pt-1">
-                  <label className="font-label text-label-md text-light-on-surface">
-                    Cek Username Roblox Sebelum Beli
-                  </label>
+                <form onSubmit={(e) => void handleHeroUsernameCheck(e)} className="flex flex-col gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="font-label text-label-md text-light-on-surface">
+                      Cek Username Roblox Sebelum Beli
+                    </label>
+                    <a
+                      href={PRIMARY_ROBLOX_GROUP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-label text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>Gabung Komunitas: {PRIMARY_ROBLOX_GROUP_NAME}</span>
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        open_in_new
+                      </span>
+                    </a>
+                  </div>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
                       value={heroUsernameInput}
                       onChange={(e) => setHeroUsernameInput(e.target.value)}
-                      placeholder="Masukkan username Roblox (contoh: RizqyBlox)"
+                      placeholder="Masukkan username Roblox asli (contoh: Roblox)"
                       className="flex-1 min-h-10 px-3 py-2 rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="px-4 py-2 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md whitespace-nowrap cursor-pointer transition-colors"
+                      disabled={heroChecking}
+                      className="px-4 py-2 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 font-label text-label-md whitespace-nowrap cursor-pointer transition-colors"
                     >
-                      Cek Username
+                      {heroChecking ? 'Mengecek Roblox...' : 'Cek Username'}
                     </button>
                   </div>
                   {heroCheckError && (
@@ -516,14 +550,34 @@ export function KatalogProdukScreen({
                             @{verifiedRoblox.username} · ID {verifiedRoblox.robloxUserId}
                           </p>
                           <p className="font-body text-label-sm text-light-on-surface-variant">
-                            {verifiedRoblox.groupEligible
-                              ? `Anggota komunitas ${verifiedRoblox.joinedGroupDays} hari (Siap Payout Komunitas)`
-                              : `Baru bergabung ${verifiedRoblox.joinedGroupDays} hari (Gunakan Gamepass / Via Username)`}
+                            {formatRobloxGroupStatus(verifiedRoblox)}
                           </p>
+                          {verifiedRoblox.isGroupMember === false && (
+                            <a
+                              href={PRIMARY_ROBLOX_GROUP_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline mt-1"
+                            >
+                              <span>Gabung Grup {PRIMARY_ROBLOX_GROUP_NAME}</span>
+                              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                open_in_new
+                              </span>
+                            </a>
+                          )}
                         </div>
                       </div>
-                      <span className="material-symbols-outlined text-success text-[20px] shrink-0" aria-hidden="true">
-                        verified
+                      <span
+                        className={`material-symbols-outlined text-[20px] shrink-0 ${
+                          verifiedRoblox.groupEligible
+                            ? 'text-success'
+                            : verifiedRoblox.isGroupMember === false
+                              ? 'text-warning'
+                              : 'text-light-primary'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {verifiedRoblox.groupEligible ? 'verified' : 'info'}
                       </span>
                     </div>
                   )}
@@ -1129,23 +1183,37 @@ export function KatalogProdukScreen({
 
               {/* Step 1: Validasi Username Roblox */}
               <div className="flex flex-col gap-2">
-                <h3 className="font-label text-label-lg text-light-on-surface">
-                  1. Validasi Username Roblox
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-label text-label-lg text-light-on-surface">
+                    1. Validasi Username Roblox
+                  </h3>
+                  <a
+                    href={PRIMARY_ROBLOX_GROUP_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-label text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Grup {PRIMARY_ROBLOX_GROUP_NAME}</span>
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      open_in_new
+                    </span>
+                  </a>
+                </div>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={checkoutUsername}
                     onChange={(e) => setCheckoutUsername(e.target.value)}
-                    placeholder="Contoh: RizqyBlox (ketik 'baru' untuk simulasi <14 hari)"
+                    placeholder="Masukkan username Roblox asli"
                     className="flex-1 min-h-10 px-3 py-2 rounded-md border border-light-outline-variant text-body-md focus:border-light-primary focus:outline-none"
                   />
                   <button
                     type="button"
-                    onClick={handleVerifyCheckoutUsername}
-                    className="px-4 py-2 min-h-10 rounded-md border border-light-primary text-light-primary hover:bg-light-surface-variant font-label text-label-md whitespace-nowrap cursor-pointer"
+                    disabled={checkoutChecking}
+                    onClick={() => void handleVerifyCheckoutUsername()}
+                    className="px-4 py-2 min-h-10 rounded-md border border-light-primary text-light-primary hover:bg-light-surface-variant disabled:opacity-60 font-label text-label-md whitespace-nowrap cursor-pointer"
                   >
-                    Validasi API Roblox
+                    {checkoutChecking ? 'Mengecek API...' : 'Validasi API Roblox'}
                   </button>
                 </div>
                 {checkoutUsernameError && (
@@ -1161,13 +1229,33 @@ export function KatalogProdukScreen({
                         (UID {checkoutRobloxCheck.robloxUserId})
                       </span>
                       <p className="text-label-sm text-light-on-surface-variant">
-                        {checkoutRobloxCheck.groupEligible
-                          ? `Keanggotaan komunitas ${checkoutRobloxCheck.joinedGroupDays} hari — Memenuhi syarat Payout Komunitas otomatis`
-                          : `Keanggotaan komunitas ${checkoutRobloxCheck.joinedGroupDays} hari (< 14 hari) — Payout Komunitas memerlukan konfirmasi admin atau pilih Gamepass`}
+                        {formatRobloxGroupStatus(checkoutRobloxCheck)}
                       </p>
+                      {checkoutRobloxCheck.isGroupMember === false && (
+                        <a
+                          href={PRIMARY_ROBLOX_GROUP_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline mt-1"
+                        >
+                          <span>Gabung Komunitas Sekarang</span>
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            open_in_new
+                          </span>
+                        </a>
+                      )}
                     </div>
-                    <span className="material-symbols-outlined text-success text-[20px]" aria-hidden="true">
-                      check_circle
+                    <span
+                      className={`material-symbols-outlined text-[20px] shrink-0 ${
+                        checkoutRobloxCheck.groupEligible
+                          ? 'text-success'
+                          : checkoutRobloxCheck.isGroupMember === false
+                            ? 'text-warning'
+                            : 'text-light-primary'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {checkoutRobloxCheck.groupEligible ? 'check_circle' : 'info'}
                     </span>
                   </div>
                 )}
