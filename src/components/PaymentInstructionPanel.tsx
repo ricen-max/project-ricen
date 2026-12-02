@@ -139,7 +139,7 @@ export function PaymentInstructionPanel({
         </div>
 
         <div className="bg-white p-3 rounded-lg border border-light-outline-variant shadow-xs flex flex-col items-center gap-2">
-          <p className="font-label text-label-sm text-light-on-surface tracking-wide">
+          <p className="font-label text-label-sm text-[#191C1E] tracking-wide">
             RICEN PEDIA OFFICIAL
           </p>
           <svg
@@ -157,7 +157,7 @@ export function PaymentInstructionPanel({
               )
             )}
           </svg>
-          <p className="font-mono text-label-md font-semibold text-light-primary tabular-nums">
+          <p className="font-mono text-label-md font-semibold text-[#004E9F] tabular-nums">
             {formatRupiah(order.totalPaid)}
           </p>
         </div>

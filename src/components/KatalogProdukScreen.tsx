@@ -24,12 +24,15 @@ import type {
 import { BrandLogo } from './BrandLogo';
 import { PaymentInstructionPanel } from './PaymentInstructionPanel';
 import { ProductArtwork } from './ProductArtwork';
+import { ThemeToggleButton } from './ThemeToggleButton';
 
 interface KatalogProdukScreenProps {
   currentUser: UserAccount | null;
   packages: RobuxPackage[];
   orders: RobuxOrder[];
   vouchers: VoucherCode[];
+  isDark: boolean;
+  onToggleDarkMode: () => void;
   onCreateOrder: (payload: {
     packageId: string;
     robloxCheck: RobloxUsernameCheck;
@@ -77,6 +80,8 @@ export function KatalogProdukScreen({
   packages,
   orders,
   vouchers,
+  isDark,
+  onToggleDarkMode,
   onCreateOrder,
   onQuickGoogleSignIn,
   onSimulateTripayWebhook,
@@ -366,7 +371,8 @@ export function KatalogProdukScreen({
             ))}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton isDark={isDark} onToggle={onToggleDarkMode} compact />
             {!currentUser ? (
               <button
                 type="button"

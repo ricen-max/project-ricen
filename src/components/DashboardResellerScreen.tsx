@@ -20,12 +20,15 @@ import type {
   WalletMutation,
 } from '../types/ricen';
 import { BrandLogo } from './BrandLogo';
+import { ThemeToggleButton } from './ThemeToggleButton';
 
 interface DashboardResellerScreenProps {
   currentUser: UserAccount;
   packages: RobuxPackage[];
   orders: RobuxOrder[];
   mutations: WalletMutation[];
+  isDark: boolean;
+  onToggleDarkMode: () => void;
   onCreateOrder: (payload: {
     packageId: string;
     robloxCheck: RobloxUsernameCheck;
@@ -45,6 +48,8 @@ export function DashboardResellerScreen({
   packages,
   orders,
   mutations,
+  isDark,
+  onToggleDarkMode,
   onCreateOrder,
   onDepositSaldo,
   onNavigate,
@@ -339,13 +344,16 @@ export function DashboardResellerScreen({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setDepositOpen(true)}
-            className="px-4 py-2 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-          >
-            Deposit Saldo
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton isDark={isDark} onToggle={onToggleDarkMode} compact />
+            <button
+              type="button"
+              onClick={() => setDepositOpen(true)}
+              className="px-4 py-2 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              Deposit Saldo
+            </button>
+          </div>
         </header>
 
         {mobileMenuOpen && (

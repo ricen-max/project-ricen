@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import type { UserAccount } from '../types/ricen';
 import { BrandLogo } from './BrandLogo';
+import { ThemeToggleButton } from './ThemeToggleButton';
 
 interface LoginScreenProps {
   authReady: boolean;
   currentUser: UserAccount | null;
+  isDark: boolean;
+  onToggleDarkMode: () => void;
   onGoogleLogin: (options?: {
     asReseller?: boolean;
     storeName?: string;
@@ -19,6 +22,8 @@ type AuthMode = 'login' | 'register';
 export function LoginScreen({
   authReady,
   currentUser,
+  isDark,
+  onToggleDarkMode,
   onGoogleLogin,
   onApplyResellerFromCurrent,
   onLogout,
@@ -100,6 +105,7 @@ export function LoginScreen({
           </span>
           <span className="font-label text-label-lg whitespace-nowrap">Kembali ke Katalog</span>
         </button>
+        <ThemeToggleButton isDark={isDark} onToggle={onToggleDarkMode} />
       </header>
 
       <main className="flex-1 flex items-center justify-center py-gutter-xl">

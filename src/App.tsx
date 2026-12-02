@@ -175,11 +175,41 @@ function mapAuditDoc(id: string, data: Record<string, unknown>): AuditLogEntry {
   };
 }
 
+const THEME_STORAGE_KEY = 'ricen_pedia_theme';
+
+function getInitialDarkMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'dark') return true;
+    if (saved === 'light') return false;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
+  const [isDark, setIsDark] = useState<boolean>(getInitialDarkMode);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>('katalog');
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', isDark);
+    root.style.colorScheme = isDark ? 'dark' : 'light';
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  }, [isDark]);
+
+  const handleToggleDarkMode = () => {
+    setIsDark((prev) => !prev);
+  };
 
   const [dbPackages, setDbPackages] = useState<RobuxPackage[]>([]);
   const [dbVouchers, setDbVouchers] = useState<VoucherCode[]>([]);
@@ -664,11 +694,38 @@ export default function App() {
       showToast(`Selamat datang, ${profile.name}.`);
       return { ok: true };
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
       const message = err instanceof Error ? err.message : String(err);
-      if (message.includes('popup-closed-by-user')) {
+
+      if (code === 'auth/popup-closed-by-user' || message.includes('popup-closed-by-user')) {
         return { ok: false, error: 'Jendela masuk Google ditutup sebelum selesai.' };
       }
-      return { ok: false, error: 'Gagal masuk dengan Google. Silakan coba lagi.' };
+      if (code === 'auth/popup-blocked' || message.includes('popup-blocked')) {
+        return {
+          ok: false,
+          error: 'Pop-up Google diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.',
+        };
+      }
+      if (code === 'auth/unauthorized-domain' || message.includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+        return {
+          ok: false,
+          error: `Domain "${host}" belum didaftarkan di Firebase Console > Authentication > Settings > Authorized domains.`,
+        };
+      }
+      if (code === 'auth/operation-not-allowed' || message.includes('operation-not-allowed')) {
+        return {
+          ok: false,
+          error: 'Provider Google Sign-In belum aktif di Firebase Console > Authentication > Sign-in method.',
+        };
+      }
+      return {
+        ok: false,
+        error: `Gagal masuk dengan Google (${code || 'error'}). Periksa Authorized domains di Firebase Console.`,
+      };
     } finally {
       signingInRef.current = false;
     }
@@ -1503,6 +1560,8 @@ export default function App() {
         <LoginScreen
           authReady={authReady}
           currentUser={currentUser}
+          isDark={isDark}
+          onToggleDarkMode={handleToggleDarkMode}
           onGoogleLogin={handleGoogleLogin}
           onApplyResellerFromCurrent={handleApplyResellerFromCurrent}
           onLogout={handleLogout}
@@ -1516,6 +1575,8 @@ export default function App() {
           packages={packages}
           orders={orders}
           vouchers={vouchers}
+          isDark={isDark}
+          onToggleDarkMode={handleToggleDarkMode}
           onCreateOrder={handleCreateOrder}
           onQuickGoogleSignIn={() => handleGoogleLogin({ stayOnCatalog: true })}
           onSimulateTripayWebhook={(id) => void handleSimulateTripayWebhook(id)}
@@ -1531,6 +1592,8 @@ export default function App() {
           packages={packages}
           orders={orders}
           mutations={mutations}
+          isDark={isDark}
+          onToggleDarkMode={handleToggleDarkMode}
           onCreateOrder={handleCreateOrder}
           onDepositSaldo={(amount, channel) => void handleDepositSaldo(amount, channel)}
           onNavigate={handleNavigate}
@@ -1547,6 +1610,8 @@ export default function App() {
           robuxSources={robuxSources}
           vouchers={vouchers}
           auditLogs={auditLogs}
+          isDark={isDark}
+          onToggleDarkMode={handleToggleDarkMode}
           onSimulateWebhook={(id) => void handleSimulateTripayWebhook(id)}
           onCompleteDelivery={(id) => void handleCompleteDelivery(id)}
           onRetryDelivery={(id) => void handleRetryDelivery(id)}
@@ -1572,7 +1637,10 @@ export default function App() {
           aria-live="polite"
           className="fixed bottom-5 right-5 z-50 max-w-sm bg-light-on-surface text-light-surface-container-lowest px-4 py-3 rounded-lg shadow-md flex items-center gap-2 text-body-md"
         >
-          <span className="material-symbols-outlined text-[18px] text-success-container" aria-hidden="true">
+          <span
+            className="material-symbols-outlined text-[18px] text-[#34D399] dark:text-[#047857]"
+            aria-hidden="true"
+          >
             check_circle
           </span>
           <span>{toastMessage}</span>

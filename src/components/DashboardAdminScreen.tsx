@@ -18,11 +18,14 @@ import type {
   VoucherCode,
 } from '../types/ricen';
 import { BrandLogo } from './BrandLogo';
+import { ThemeToggleButton } from './ThemeToggleButton';
 
 interface DashboardAdminScreenProps {
   currentUser: UserAccount;
   users: UserAccount[];
   packages: RobuxPackage[];
+  isDark: boolean;
+  onToggleDarkMode: () => void;
   orders: RobuxOrder[];
   robuxSources: RobuxSource[];
   vouchers: VoucherCode[];
@@ -69,6 +72,8 @@ export function DashboardAdminScreen({
   currentUser,
   users,
   packages,
+  isDark,
+  onToggleDarkMode,
   orders,
   robuxSources,
   vouchers,
@@ -304,13 +309,16 @@ export function DashboardAdminScreen({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setAddPkgOpen(true)}
-            className="px-4 py-2 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-          >
-            Tambah Paket Robux
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton isDark={isDark} onToggle={onToggleDarkMode} compact />
+            <button
+              type="button"
+              onClick={() => setAddPkgOpen(true)}
+              className="px-4 py-2 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              Tambah Paket Robux
+            </button>
+          </div>
         </header>
 
         {mobileMenuOpen && (
@@ -422,7 +430,7 @@ export function DashboardAdminScreen({
               <button
                 type="button"
                 onClick={() => onTopUpRobuxSource(lowSources[0].id, 5000)}
-                className="px-4 py-2 min-h-10 rounded-md bg-warning text-white font-label text-label-md whitespace-nowrap cursor-pointer"
+                className="px-4 py-2 min-h-10 rounded-md bg-[#B45309] hover:bg-[#92400E] text-white font-label text-label-md whitespace-nowrap cursor-pointer transition-colors"
               >
                 Isi Stok +5.000 R$
               </button>
@@ -539,7 +547,7 @@ export function DashboardAdminScreen({
                               <button
                                 type="button"
                                 onClick={() => onSimulateWebhook(o.id)}
-                                className="px-2.5 py-1 rounded-md bg-light-primary text-white font-label text-label-sm cursor-pointer"
+                                className="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm cursor-pointer transition-colors"
                               >
                                 Validasi Paid
                               </button>
@@ -548,7 +556,7 @@ export function DashboardAdminScreen({
                               <button
                                 type="button"
                                 onClick={() => onCompleteDelivery(o.id)}
-                                className="px-2.5 py-1 rounded-md bg-success text-white font-label text-label-sm cursor-pointer"
+                                className="px-2.5 py-1 rounded-md bg-[#047857] hover:bg-[#065F46] text-white font-label text-label-sm cursor-pointer transition-colors"
                               >
                                 Kirim Selesai
                               </button>
@@ -557,7 +565,7 @@ export function DashboardAdminScreen({
                               <button
                                 type="button"
                                 onClick={() => onRetryDelivery(o.id)}
-                                className="px-2.5 py-1 rounded-md bg-warning text-white font-label text-label-sm cursor-pointer"
+                                className="px-2.5 py-1 rounded-md bg-[#B45309] hover:bg-[#92400E] text-white font-label text-label-sm cursor-pointer transition-colors"
                               >
                                 Retry ({o.deliveryQueueAttempts}/{o.maxAttempts})
                               </button>
@@ -727,7 +735,7 @@ export function DashboardAdminScreen({
                                 <button
                                   type="button"
                                   onClick={() => onSimulateWebhook(o.id)}
-                                  className="px-2.5 py-1 rounded-md bg-light-primary text-white font-label text-label-sm cursor-pointer"
+                                  className="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm cursor-pointer transition-colors"
                                 >
                                   Webhook Paid
                                 </button>
@@ -736,7 +744,7 @@ export function DashboardAdminScreen({
                                 <button
                                   type="button"
                                   onClick={() => onCompleteDelivery(o.id)}
-                                  className="px-2.5 py-1 rounded-md bg-success text-white font-label text-label-sm cursor-pointer"
+                                  className="px-2.5 py-1 rounded-md bg-[#047857] hover:bg-[#065F46] text-white font-label text-label-sm cursor-pointer transition-colors"
                                 >
                                   Selesaikan
                                 </button>
@@ -745,7 +753,7 @@ export function DashboardAdminScreen({
                                 <button
                                   type="button"
                                   onClick={() => onRetryDelivery(o.id)}
-                                  className="px-2.5 py-1 rounded-md bg-warning text-white font-label text-label-sm cursor-pointer"
+                                  className="px-2.5 py-1 rounded-md bg-[#B45309] hover:bg-[#92400E] text-white font-label text-label-sm cursor-pointer transition-colors"
                                 >
                                   Coba Ulang
                                 </button>
@@ -880,7 +888,7 @@ export function DashboardAdminScreen({
                                   <button
                                     type="button"
                                     onClick={() => onApproveReseller(u.id)}
-                                    className="px-3 py-1 rounded-md bg-success text-white font-label text-label-sm cursor-pointer"
+                                    className="px-3 py-1 rounded-md bg-[#047857] hover:bg-[#065F46] text-white font-label text-label-sm cursor-pointer transition-colors"
                                   >
                                     Setujui Mitra
                                   </button>
