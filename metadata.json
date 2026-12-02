@@ -1,0 +1,6 @@
+{
+  "name": "Ricen Pedia",
+  "description": "Toko top-up Robux Roblox terintegrasi dengan validasi username, metode Payout Komunitas, Gamepass, pembayaran Tripay, dan panel Reseller & Admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
