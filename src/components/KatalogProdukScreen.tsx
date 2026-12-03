@@ -10,13 +10,15 @@ import {
   PRIMARY_ROBLOX_GROUP_NAME,
   PRIMARY_ROBLOX_GROUP_URL,
   ROBUX_ICON_URL,
+  calculateCustomRobuxPricing,
+  calculateDeliveryMethodPrice,
   calculateGamepassGrossRobux,
   formatRobux,
   formatRobloxGroupStatus,
   formatRupiah,
   validatePayoutCommunityEligibility,
   validateRobloxUsernameReal,
-  verifyGamepassInput,
+  verifyGamepassLive,
 } from '../data/seedData';
 import type {
   ActiveScreen,
@@ -44,11 +46,13 @@ interface KatalogProdukScreenProps {
   onToggleDarkMode: () => void;
   onCreateOrder: (payload: {
     packageId: string;
+    customRobuxAmount?: number;
     robloxCheck: RobloxUsernameCheck;
     deliveryMethod: DeliveryMethodType;
     gamepassCheck?: GamepassCheckResult;
     voucherCode?: string;
     paymentChannel: TripayChannel;
+    buyerContact?: string;
   }) => Promise<{ ok: boolean; error?: string; order?: RobuxOrder }>;
   onQuickGoogleSignIn: () => Promise<{ ok: boolean; error?: string; pendingApproval?: boolean }>;
   onQuickEmailLogin: (options: {
@@ -133,15 +137,32 @@ export function KatalogProdukScreen({
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [checkingUsername, setCheckingUsername] = useState(false);
 
-  // Step 2: Selected Robux package
+  // Step 2: Selected Robux package or Custom Robux amount
   const availablePackages = useMemo(() => packages.filter((p) => p.available), [packages]);
   const [selectedPkgId, setSelectedPkgId] = useState<string>(availablePackages[0]?.id ?? 'rbx-100');
+  const [isCustomMode, setIsCustomMode] = useState(false);
+  const [customRobuxInput, setCustomRobuxInput] = useState('350');
 
   useEffect(() => {
-    if (availablePackages.length > 0 && !availablePackages.some((p) => p.id === selectedPkgId)) {
+    if (
+      !isCustomMode &&
+      availablePackages.length > 0 &&
+      !availablePackages.some((p) => p.id === selectedPkgId)
+    ) {
       setSelectedPkgId(availablePackages[0].id);
     }
-  }, [availablePackages, selectedPkgId]);
+  }, [availablePackages, selectedPkgId, isCustomMode]);
+
+  const parsedCustomRobux = useMemo(() => {
+    const raw = Number(customRobuxInput.replace(/[^0-9]/g, ''));
+    if (!Number.isFinite(raw) || raw < 50) return 50;
+    return Math.min(50000, Math.round(raw));
+  }, [customRobuxInput]);
+
+  const customPricing = useMemo(
+    () => calculateCustomRobuxPricing(parsedCustomRobux),
+    [parsedCustomRobux]
+  );
 
   const selectedPkg = useMemo(
     () => availablePackages.find((p) => p.id === selectedPkgId) ?? availablePackages[0] ?? null,
@@ -153,11 +174,13 @@ export function KatalogProdukScreen({
   const [gamepassInput, setGamepassInput] = useState('');
   const [gamepassCheck, setGamepassCheck] = useState<GamepassCheckResult | null>(null);
   const [gamepassError, setGamepassError] = useState<string | null>(null);
+  const [checkingGamepass, setCheckingGamepass] = useState(false);
 
-  // Step 4: Voucher & payment channel
+  // Step 4: Voucher, contact & payment channel
   const [voucherInput, setVoucherInput] = useState('');
   const [appliedVoucher, setAppliedVoucher] = useState<VoucherCode | null>(null);
   const [voucherError, setVoucherError] = useState<string | null>(null);
+  const [buyerWhatsapp, setBuyerWhatsapp] = useState('');
   const isApprovedReseller =
     currentUser?.role === 'reseller' && currentUser?.resellerStatus === 'approved';
   const [paymentChannel, setPaymentChannel] = useState<TripayChannel>('QRIS');
@@ -181,12 +204,34 @@ export function KatalogProdukScreen({
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [complaintText, setComplaintText] = useState('');
 
+  useEffect(() => {
+    setActiveTab('katalog');
+    setActiveInvoiceId(null);
+  }, [currentUser?.id]);
+
   const resellerLevel = currentUser?.resellerLevel ?? 'Silver';
 
-  const getPackagePrice = (pkg: RobuxPackage) => {
+  const getTierBasePrice = (pkg: Pick<RobuxPackage, 'basePrice' | 'silverPrice' | 'goldPrice'>) => {
     if (!isApprovedReseller) return pkg.basePrice;
     return resellerLevel === 'Gold' ? pkg.goldPrice : pkg.silverPrice;
   };
+
+  const getPackagePrice = (
+    pkg: Pick<RobuxPackage, 'basePrice' | 'silverPrice' | 'goldPrice'>,
+    method: DeliveryMethodType = deliveryMethod
+  ) => calculateDeliveryMethodPrice(getTierBasePrice(pkg), method);
+
+  const activeRobuxAmount = isCustomMode
+    ? customPricing.robuxAmount
+    : (selectedPkg?.robuxAmount ?? 100);
+  const activeItemName = isCustomMode
+    ? `${new Intl.NumberFormat('id-ID').format(customPricing.robuxAmount)} Robux (Custom)`
+    : (selectedPkg?.name ?? 'Pilih paket Robux');
+  const activeTierBasePrice = isCustomMode
+    ? getTierBasePrice(customPricing)
+    : selectedPkg
+      ? getTierBasePrice(selectedPkg)
+      : 0;
 
   const filteredPackages = useMemo(() => {
     return availablePackages.filter((pkg) => {
@@ -223,14 +268,18 @@ export function KatalogProdukScreen({
     [isApprovedReseller]
   );
 
-  const subtotal = selectedPkg ? getPackagePrice(selectedPkg) : 0;
+  const subtotal = isCustomMode
+    ? calculateDeliveryMethodPrice(getTierBasePrice(customPricing), deliveryMethod)
+    : selectedPkg
+      ? getPackagePrice(selectedPkg, deliveryMethod)
+      : 0;
   const discount = useMemo(() => {
-    if (!appliedVoucher || !selectedPkg) return 0;
+    if (!appliedVoucher || (!selectedPkg && !isCustomMode)) return 0;
     if (appliedVoucher.discountType === 'nominal') {
       return Math.min(subtotal, appliedVoucher.discountValue);
     }
     return Math.round((subtotal * appliedVoucher.discountValue) / 100);
-  }, [appliedVoucher, selectedPkg, subtotal]);
+  }, [appliedVoucher, selectedPkg, isCustomMode, subtotal]);
   const totalPay = Math.max(0, subtotal - discount);
 
   const handleCheckUsername = async () => {
@@ -252,16 +301,21 @@ export function KatalogProdukScreen({
     }
   };
 
-  const handleVerifyGamepass = () => {
-    if (!selectedPkg) return;
+  const handleVerifyGamepass = async () => {
+    if ((!selectedPkg && !isCustomMode) || checkingGamepass) return;
     setGamepassError(null);
-    const check = verifyGamepassInput(gamepassInput, selectedPkg.robuxAmount);
-    if (!check.ok || !check.result) {
-      setGamepassCheck(null);
-      setGamepassError(check.error ?? 'Tautan Gamepass tidak valid.');
-      return;
+    setCheckingGamepass(true);
+    try {
+      const check = await verifyGamepassLive(gamepassInput, activeRobuxAmount);
+      if (!check.ok || !check.result) {
+        setGamepassCheck(null);
+        setGamepassError(check.error ?? 'Tautan Gamepass tidak valid.');
+        return;
+      }
+      setGamepassCheck(check.result);
+    } finally {
+      setCheckingGamepass(false);
     }
-    setGamepassCheck(check.result);
   };
 
   const activePromoVouchers = useMemo(
@@ -271,23 +325,106 @@ export function KatalogProdukScreen({
 
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyBannerMsg, setVerifyBannerMsg] = useState<string | null>(null);
+  const [promoNotice, setPromoNotice] = useState<{
+    type: 'success' | 'info';
+    message: string;
+    suggestedPkg?: RobuxPackage;
+  } | null>(null);
 
-  const handleSelectPromoVoucher = (vch: VoucherCode) => {
-    setVoucherInput(vch.code);
-    setVoucherError(null);
-    if (!selectedPkg) return;
-    if (subtotal < vch.minOrderRp) {
-      setAppliedVoucher(null);
-      setVoucherError(
-        `Kode ${vch.code} tersalin! Minimal transaksi ${formatRupiah(vch.minOrderRp)} untuk mengaktifkannya.`
-      );
+  useEffect(() => {
+    if (!selectedPkg && !isCustomMode) return;
+    const code = voucherInput.trim().toUpperCase();
+    if (!code) {
+      if (appliedVoucher) setAppliedVoucher(null);
       return;
     }
+    const matched = vouchers.find(
+      (v) => v.code.toUpperCase() === code && v.active && v.quotaRemaining > 0
+    );
+    if (!matched) {
+      if (appliedVoucher) setAppliedVoucher(null);
+      return;
+    }
+
+    if (appliedVoucher && appliedVoucher.id === matched.id && subtotal < matched.minOrderRp) {
+      const qualifyingPkg = availablePackages.find(
+        (p) => getPackagePrice(p, deliveryMethod) >= matched.minOrderRp
+      );
+      setAppliedVoucher(null);
+      setVoucherError(
+        `Minimal transaksi untuk voucher ${matched.code} adalah ${formatRupiah(matched.minOrderRp)}.`
+      );
+      setPromoNotice({
+        type: 'info',
+        message: `Kode ${matched.code} membutuhkan minimal transaksi ${formatRupiah(matched.minOrderRp)} (paket saat ini ${formatRupiah(subtotal)}).`,
+        suggestedPkg: qualifyingPkg,
+      });
+    } else if (promoNotice && !appliedVoucher && subtotal >= matched.minOrderRp) {
+      setAppliedVoucher(matched);
+      setVoucherError(null);
+      setPromoNotice({
+        type: 'success',
+        message: `Kode ${matched.code} aktif! Potongan ${
+          matched.discountType === 'nominal'
+            ? formatRupiah(matched.discountValue)
+            : `${matched.discountValue}%`
+        } langsung terpasang.`,
+      });
+    }
+  }, [
+    subtotal,
+    selectedPkg,
+    isCustomMode,
+    deliveryMethod,
+    voucherInput,
+    vouchers,
+    appliedVoucher,
+    promoNotice,
+    availablePackages,
+  ]);
+
+  const handleSelectPromoVoucher = (vch: VoucherCode) => {
+    if (appliedVoucher?.id === vch.id) {
+      setAppliedVoucher(null);
+      setVoucherInput('');
+      setVoucherError(null);
+      setPromoNotice(null);
+      return;
+    }
+
+    setVoucherInput(vch.code);
+    setVoucherError(null);
+    if (!selectedPkg && !isCustomMode) return;
+
+    if (subtotal < vch.minOrderRp) {
+      const qualifyingPkg = availablePackages.find(
+        (p) => getPackagePrice(p, deliveryMethod) >= vch.minOrderRp
+      );
+      setAppliedVoucher(null);
+      setVoucherError(
+        `Minimal transaksi untuk voucher ${vch.code} adalah ${formatRupiah(vch.minOrderRp)} (paket saat ini ${formatRupiah(subtotal)}).`
+      );
+      setPromoNotice({
+        type: 'info',
+        message: `Kode ${vch.code} sudah dipasang, namun butuh minimal transaksi ${formatRupiah(vch.minOrderRp)} (paket saat ini ${formatRupiah(subtotal)}).`,
+        suggestedPkg: qualifyingPkg,
+      });
+      return;
+    }
+
     setAppliedVoucher(vch);
+    setPromoNotice({
+      type: 'success',
+      message: `Kode ${vch.code} aktif! Potongan ${
+        vch.discountType === 'nominal'
+          ? formatRupiah(vch.discountValue)
+          : `${vch.discountValue}%`
+      } langsung terpasang di ringkasan pembayaran.`,
+    });
   };
 
   const handleApplyVoucher = () => {
-    if (!selectedPkg) return;
+    if (!selectedPkg && !isCustomMode) return;
     setVoucherError(null);
     const code = voucherInput.trim().toUpperCase();
     if (!code) {
@@ -320,14 +457,21 @@ export function KatalogProdukScreen({
     setAuthModalOpen(true);
   };
 
-  const handleOrderSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!selectedPkg || orderSubmitting) return;
+  const handleOrderSubmit = async () => {
+    if ((!selectedPkg && !isCustomMode) || orderSubmitting || checkingGamepass) return;
     setOrderError(null);
 
     if (!currentUser) {
       openGuestAuthModal('login');
       return;
+    }
+
+    if (isCustomMode) {
+      const raw = Number(customRobuxInput.replace(/[^0-9]/g, ''));
+      if (!Number.isFinite(raw) || raw < 50 || raw > 50000) {
+        setOrderError('Nominal custom Robux harus antara 50 hingga 50.000 Robux.');
+        return;
+      }
     }
 
     const cleanInput = usernameInput.trim().replace(/^@/, '').toLowerCase();
@@ -373,10 +517,16 @@ export function KatalogProdukScreen({
       }
     }
 
-    let verifiedGp = gamepassCheck ?? undefined;
+    let verifiedGp =
+      gamepassCheck && gamepassCheck.requiredGrossRobux === calculateGamepassGrossRobux(activeRobuxAmount)
+        ? gamepassCheck
+        : undefined;
     if (deliveryMethod === 'gamepass' && !verifiedGp) {
-      const check = verifyGamepassInput(gamepassInput, selectedPkg.robuxAmount);
+      setCheckingGamepass(true);
+      const check = await verifyGamepassLive(gamepassInput, activeRobuxAmount);
+      setCheckingGamepass(false);
       if (!check.ok || !check.result) {
+        setGamepassCheck(null);
         setGamepassError(check.error ?? 'Mohon verifikasi tautan Gamepass terlebih dahulu.');
         setOrderError(check.error ?? 'Tautan Gamepass belum terverifikasi.');
         return;
@@ -388,12 +538,14 @@ export function KatalogProdukScreen({
     setOrderSubmitting(true);
     try {
       const res = await onCreateOrder({
-        packageId: selectedPkg.id,
+        packageId: isCustomMode ? 'rbx-custom' : (selectedPkg?.id ?? 'rbx-100'),
+        customRobuxAmount: isCustomMode ? customPricing.robuxAmount : undefined,
         robloxCheck: activeCheck,
         deliveryMethod,
         gamepassCheck: verifiedGp,
         voucherCode: appliedVoucher?.code,
         paymentChannel,
+        buyerContact: buyerWhatsapp.trim() || undefined,
       });
 
       if (!res.ok || !res.order) {
@@ -727,13 +879,19 @@ export function KatalogProdukScreen({
                   {activePromoVouchers.map((vch, idx) => {
                     const stickerUrl = PROMO_STICKERS[idx % PROMO_STICKERS.length];
                     const isApplied = appliedVoucher?.id === vch.id;
+                    const isPendingCode =
+                      !isApplied &&
+                      promoNotice?.type === 'info' &&
+                      voucherInput.trim().toUpperCase() === vch.code.toUpperCase();
                     return (
                       <div
                         key={vch.id}
                         className={`rounded-xl bg-light-surface-container-lowest border p-3 flex items-center justify-between gap-3 transition-colors ${
                           isApplied
                             ? 'border-light-primary ring-1 ring-light-primary bg-light-surface-variant/30'
-                            : 'border-light-outline-variant'
+                            : isPendingCode
+                              ? 'border-warning bg-warning-container/15'
+                              : 'border-light-outline-variant'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -767,15 +925,79 @@ export function KatalogProdukScreen({
                           className={`px-3 py-1.5 min-h-8 rounded-md font-label text-label-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                             isApplied
                               ? 'bg-success text-on-success'
-                              : 'bg-light-surface-variant text-light-primary hover:bg-light-primary hover:text-light-on-primary'
+                              : isPendingCode
+                                ? 'border border-warning text-warning bg-light-surface-container-lowest hover:bg-warning-container/30'
+                                : 'border border-light-primary/35 bg-light-surface-variant text-light-primary hover:bg-light-primary hover:text-light-on-primary'
                           }`}
                         >
-                          {isApplied ? 'Terpasang' : 'Pakai Kode'}
+                          {isApplied ? 'Terpasang' : isPendingCode ? 'Dipilih' : 'Pakai Kode'}
                         </button>
                       </div>
                     );
                   })}
                 </div>
+
+                {promoNotice && (
+                  <div
+                    role="status"
+                    className={`rounded-lg px-3.5 py-2.5 border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-label-md ${
+                      promoNotice.type === 'success'
+                        ? 'bg-success-container/40 border-success/40 text-light-on-surface'
+                        : 'bg-warning-container/40 border-warning/40 text-light-on-surface'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`material-symbols-outlined text-[18px] shrink-0 ${
+                          promoNotice.type === 'success' ? 'text-success' : 'text-warning'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {promoNotice.type === 'success' ? 'check_circle' : 'info'}
+                      </span>
+                      <span>{promoNotice.message}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {promoNotice.suggestedPkg && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetPkg = promoNotice.suggestedPkg!;
+                            const targetCode = voucherInput.trim().toUpperCase();
+                            const matched = vouchers.find(
+                              (v) => v.code.toUpperCase() === targetCode && v.active && v.quotaRemaining > 0
+                            );
+                            setIsCustomMode(false);
+                            setSelectedPkgId(targetPkg.id);
+                            setGamepassCheck(null);
+                            setGamepassError(null);
+                            setVoucherError(null);
+                            if (matched) {
+                              setAppliedVoucher(matched);
+                              setPromoNotice({
+                                type: 'success',
+                                message: `Paket ${targetPkg.name} dipilih dan kode ${matched.code} langsung aktif!`,
+                              });
+                            }
+                          }}
+                          className="px-3 py-1 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          Pilih {promoNotice.suggestedPkg.name} ({formatRupiah(getPackagePrice(promoNotice.suggestedPkg, deliveryMethod))})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPromoNotice(null)}
+                        aria-label="Tutup pemberitahuan promo"
+                        className="w-7 h-7 rounded-md hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          close
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
             )}
 
@@ -872,9 +1094,9 @@ export function KatalogProdukScreen({
                 </section>
               </aside>
 
-              {/* Right Column: Inline 4-Step Order Builder */}
+              {/* Right Column: Inline 4-Step Order Builder (Never auto-submits on Enter) */}
               <form
-                onSubmit={(e) => void handleOrderSubmit(e)}
+                onSubmit={(e) => e.preventDefault()}
                 className="lg:col-span-7 flex flex-col gap-4 sm:gap-5 order-1 lg:order-2"
               >
                 {/* Step 1: Username Roblox + Avatar Preview */}
@@ -896,6 +1118,12 @@ export function KatalogProdukScreen({
                         onChange={(e) => {
                           setUsernameInput(e.target.value);
                           setUsernameError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleCheckUsername();
+                          }
                         }}
                         placeholder="Contoh: ricenn01"
                         className="flex-1 min-h-10 px-3 py-2 rounded-md border border-light-outline-variant text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none"
@@ -950,86 +1178,171 @@ export function KatalogProdukScreen({
 
                 {/* Step 2: Pilih Nominal Robux */}
                 <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
-                  <div className="px-4 py-3 border-b border-light-surface-container bg-light-surface-container-low flex items-center gap-2.5">
-                    <span className="w-6 h-6 rounded-md bg-light-primary text-light-on-primary font-mono text-label-md font-bold flex items-center justify-center shrink-0">
-                      2
-                    </span>
-                    <h2 className="font-headline text-title-md text-light-on-surface">
-                      Pilih Nominal Robux
-                    </h2>
+                  <div className="px-4 py-3 border-b border-light-surface-container bg-light-surface-container-low flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-6 h-6 rounded-md bg-light-primary text-light-on-primary font-mono text-label-md font-bold flex items-center justify-center shrink-0">
+                        2
+                      </span>
+                      <h2 className="font-headline text-title-md text-light-on-surface">
+                        Pilih Nominal Robux
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomMode((prev) => !prev);
+                        setGamepassCheck(null);
+                        setGamepassError(null);
+                      }}
+                      className={`px-3 py-1 rounded-md font-label text-label-sm cursor-pointer transition-colors ${
+                        isCustomMode
+                          ? 'bg-light-primary text-light-on-primary'
+                          : 'border border-light-primary/40 bg-light-surface-variant text-light-primary hover:bg-light-primary hover:text-light-on-primary'
+                      }`}
+                    >
+                      {isCustomMode ? 'Kembali ke Paket' : 'Nominal Custom (50–50.000 R$)'}
+                    </button>
                   </div>
 
                   <div className="p-4 sm:p-5 flex flex-col gap-3.5">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-1 p-1 bg-light-surface-container rounded-lg overflow-x-auto max-w-full">
-                        {(['Semua', 'Paket Hemat', 'Paket Populer', 'Paket Sultan'] as const).map(
-                          (category) => (
+                    {isCustomMode ? (
+                      <div className="p-3.5 rounded-lg border border-light-primary/50 bg-light-surface-container-low flex flex-col gap-3">
+                        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                          <label className="flex-1 flex flex-col gap-1">
+                            <span className="font-label text-label-md text-light-on-surface">
+                              Masukkan Jumlah Robux Bebas (50 – 50.000 R$)
+                            </span>
+                            <input
+                              type="number"
+                              min={50}
+                              max={50000}
+                              value={customRobuxInput}
+                              onChange={(e) => {
+                                setCustomRobuxInput(e.target.value);
+                                setGamepassCheck(null);
+                                setGamepassError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                }
+                              }}
+                              placeholder="Contoh: 350"
+                              className="w-full min-h-10 px-3 py-2 rounded-md border border-light-outline-variant bg-light-surface-container-lowest font-mono text-title-md focus:border-light-primary focus:outline-none"
+                            />
+                          </label>
+                          <div className="text-left sm:text-right shrink-0">
+                            <span className="font-label text-label-sm text-light-on-surface-variant block">
+                              Estimasi Harga ({DELIVERY_METHOD_META[deliveryMethod].shortLabel})
+                            </span>
+                            <span className="font-mono text-title-lg font-bold text-light-primary tabular-nums">
+                              {formatRupiah(subtotal)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-label-sm text-light-on-surface-variant mr-1">Cepat:</span>
+                          {[150, 350, 500, 1000, 3000].map((preset) => (
                             <button
-                              key={category}
+                              key={preset}
                               type="button"
-                              onClick={() => setSelectedCategory(category)}
-                              className={`px-2.5 py-1.5 rounded-md font-label text-label-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                                selectedCategory === category
-                                  ? 'bg-light-surface-container-lowest text-light-on-surface shadow-sm'
-                                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+                              onClick={() => {
+                                setCustomRobuxInput(String(preset));
+                                setGamepassCheck(null);
+                                setGamepassError(null);
+                              }}
+                              className={`px-2.5 py-1 rounded-md border font-mono text-label-sm cursor-pointer ${
+                                parsedCustomRobux === preset
+                                  ? 'border-light-primary bg-light-surface-variant text-light-primary'
+                                  : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary'
                               }`}
                             >
-                              {category}
+                              {formatRobux(preset)}
                             </button>
-                          )
-                        )}
+                          ))}
+                        </div>
                       </div>
+                    ) : (
+                      <>
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-1 p-1 bg-light-surface-container rounded-lg overflow-x-auto max-w-full">
+                            {(['Semua', 'Paket Hemat', 'Paket Populer', 'Paket Sultan'] as const).map(
+                              (category) => (
+                                <button
+                                  key={category}
+                                  type="button"
+                                  onClick={() => setSelectedCategory(category)}
+                                  className={`px-2.5 py-1.5 rounded-md font-label text-label-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                                    selectedCategory === category
+                                      ? 'bg-light-surface-container-lowest text-light-on-surface shadow-sm'
+                                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                                  }`}
+                                >
+                                  {category}
+                                </button>
+                              )
+                            )}
+                          </div>
 
-                      <input
-                        type="search"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Cari nominal (mis. 800)..."
-                        className="w-full sm:w-48 min-h-9 px-3 py-1.5 rounded-md border border-light-outline-variant text-body-md focus:border-light-primary focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                      {filteredPackages.map((pkg) => {
-                        const isSelected = selectedPkg?.id === pkg.id;
-                        const activePrice = getPackagePrice(pkg);
-                        return (
-                          <button
-                            key={pkg.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedPkgId(pkg.id);
-                              setGamepassCheck(null);
-                              setGamepassError(null);
+                          <input
+                            type="search"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                              }
                             }}
-                            className={`p-3 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                              isSelected
-                                ? 'border-light-primary bg-light-surface-variant/60 ring-1 ring-light-primary'
-                                : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <span className="font-headline text-title-md text-light-on-surface block truncate">
-                                {pkg.name}
-                              </span>
-                              <span className="font-mono text-label-md font-semibold text-light-primary tabular-nums block mt-0.5">
-                                {formatRupiah(activePrice)}
-                              </span>
-                            </div>
-                            <img
-                              src={ROBUX_ICON_URL}
-                              alt=""
-                              className="w-7 h-7 sm:w-8 sm:h-8 rounded-md object-contain bg-white p-0.5 border border-light-outline-variant/60 shrink-0"
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
+                            placeholder="Cari nominal (mis. 800)..."
+                            className="w-full sm:w-48 min-h-9 px-3 py-1.5 rounded-md border border-light-outline-variant text-body-md focus:border-light-primary focus:outline-none"
+                          />
+                        </div>
 
-                    {filteredPackages.length === 0 && (
-                      <p className="text-body-md text-light-on-surface-variant text-center py-4">
-                        Nominal Robux tidak ditemukan. Coba ubah kategori atau kata kunci pencarian.
-                      </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                          {filteredPackages.map((pkg) => {
+                            const isSelected = !isCustomMode && selectedPkg?.id === pkg.id;
+                            const activePrice = getPackagePrice(pkg, deliveryMethod);
+                            return (
+                              <button
+                                key={pkg.id}
+                                type="button"
+                                onClick={() => {
+                                  setIsCustomMode(false);
+                                  setSelectedPkgId(pkg.id);
+                                  setGamepassCheck(null);
+                                  setGamepassError(null);
+                                }}
+                                className={`p-3 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                                  isSelected
+                                    ? 'border-light-primary bg-light-surface-variant/60 ring-1 ring-light-primary'
+                                    : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-headline text-title-md text-light-on-surface block truncate">
+                                    {pkg.name}
+                                  </span>
+                                  <span className="font-mono text-label-md font-semibold text-light-primary tabular-nums block mt-0.5">
+                                    {formatRupiah(activePrice)}
+                                  </span>
+                                </div>
+                                <img
+                                  src={ROBUX_ICON_URL}
+                                  alt=""
+                                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-md object-contain bg-white p-0.5 border border-light-outline-variant/60 shrink-0"
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {filteredPackages.length === 0 && (
+                          <p className="text-body-md text-light-on-surface-variant text-center py-4">
+                            Nominal Robux tidak ditemukan. Coba ubah kategori atau kata kunci pencarian.
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
                 </section>
@@ -1041,34 +1354,55 @@ export function KatalogProdukScreen({
                       3
                     </span>
                     <h2 className="font-headline text-title-md text-light-on-surface">
-                      Pilih Metode Pengiriman
+                      Pilih Metode Pengiriman (Harga Real Market)
                     </h2>
                   </div>
 
                   <div className="p-4 sm:p-5 flex flex-col gap-3">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {Object.values(DELIVERY_METHOD_META).map((method) => (
-                        <button
-                          key={method.id}
-                          type="button"
-                          onClick={() => {
-                            setDeliveryMethod(method.id);
-                            setOrderError(null);
-                          }}
-                          className={`p-3 rounded-lg border text-left cursor-pointer transition-colors ${
-                            deliveryMethod === method.id
-                              ? 'border-light-primary bg-light-surface-variant/60 ring-1 ring-light-primary'
-                              : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary'
-                          }`}
-                        >
-                          <span className="font-label text-label-md text-light-on-surface block">
-                            {method.shortLabel}
-                          </span>
-                          <span className="font-body text-label-sm text-light-on-surface-variant block mt-0.5">
-                            {method.speed}
-                          </span>
-                        </button>
-                      ))}
+                      {Object.values(DELIVERY_METHOD_META).map((method) => {
+                        const methodPrice = calculateDeliveryMethodPrice(activeTierBasePrice, method.id);
+                        return (
+                          <button
+                            key={method.id}
+                            type="button"
+                            onClick={() => {
+                              setDeliveryMethod(method.id);
+                              setOrderError(null);
+                            }}
+                            className={`p-3 rounded-lg border text-left cursor-pointer transition-colors flex flex-col justify-between gap-1.5 ${
+                              deliveryMethod === method.id
+                                ? 'border-light-primary bg-light-surface-variant/60 ring-1 ring-light-primary'
+                                : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary'
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-label text-label-md text-light-on-surface">
+                                  {method.shortLabel}
+                                </span>
+                                <span
+                                  className={`font-label text-label-sm ${
+                                    method.id === 'gamepass'
+                                      ? 'text-success'
+                                      : method.id === 'via_username'
+                                        ? 'text-warning'
+                                        : 'text-light-primary'
+                                  }`}
+                                >
+                                  {method.priceTag}
+                                </span>
+                              </div>
+                              <span className="font-body text-label-sm text-light-on-surface-variant block mt-0.5">
+                                {method.speed}
+                              </span>
+                            </div>
+                            <span className="font-mono text-label-md font-semibold text-light-primary tabular-nums pt-1 border-t border-light-surface-container">
+                              {formatRupiah(methodPrice)}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
 
                     {deliveryMethod === 'payout_komunitas' && (
@@ -1124,15 +1458,15 @@ export function KatalogProdukScreen({
                       </div>
                     )}
 
-                    {deliveryMethod === 'gamepass' && selectedPkg && (
+                    {deliveryMethod === 'gamepass' && (selectedPkg || isCustomMode) && (
                       <div className="p-3 rounded-lg border border-light-outline-variant bg-light-surface-container-low flex flex-col gap-2">
                         <p className="font-body text-label-md text-light-on-surface">
                           Buat Gamepass seharga{' '}
                           <span className="font-mono font-semibold text-light-primary">
-                            {calculateGamepassGrossRobux(selectedPkg.robuxAmount)} Robux
+                            {calculateGamepassGrossRobux(activeRobuxAmount)} Robux
                           </span>{' '}
                           agar Anda menerima bersih{' '}
-                          <span className="font-mono font-semibold">{selectedPkg.robuxAmount} Robux</span>{' '}
+                          <span className="font-mono font-semibold">{activeRobuxAmount} Robux</span>{' '}
                           setelah potongan resmi 30% dari Roblox.
                         </p>
                         <div className="flex flex-col sm:flex-row gap-2">
@@ -1144,15 +1478,22 @@ export function KatalogProdukScreen({
                               setGamepassCheck(null);
                               setGamepassError(null);
                             }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleVerifyGamepass();
+                              }
+                            }}
                             placeholder="https://www.roblox.com/game-pass/882910441"
-                            className="flex-1 min-h-10 px-3 py-2 rounded-md border border-light-outline-variant text-body-md focus:border-light-primary focus:outline-none"
+                            className="flex-1 min-h-10 px-3 py-2 rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-body-md focus:border-light-primary focus:outline-none"
                           />
                           <button
                             type="button"
-                            onClick={handleVerifyGamepass}
-                            className="px-4 py-2 min-h-10 rounded-md border border-light-primary text-light-primary hover:bg-light-surface-variant font-label text-label-md whitespace-nowrap cursor-pointer"
+                            disabled={checkingGamepass}
+                            onClick={() => void handleVerifyGamepass()}
+                            className="px-4 py-2 min-h-10 rounded-md border border-light-primary text-light-primary hover:bg-light-surface-variant disabled:opacity-60 font-label text-label-md whitespace-nowrap cursor-pointer"
                           >
-                            Verifikasi Gamepass
+                            {checkingGamepass ? 'Mengecek Gamepass...' : 'Verifikasi Live Gamepass'}
                           </button>
                         </div>
                         {gamepassError && (
@@ -1160,11 +1501,15 @@ export function KatalogProdukScreen({
                         )}
                         {gamepassCheck && (
                           <p className="text-label-md text-success">
-                            Gamepass ID {gamepassCheck.gamepassId} terverifikasi ({gamepassCheck.detectedPriceRobux} R$).
+                            {gamepassCheck.gamepassName
+                              ? `Gamepass "${gamepassCheck.gamepassName}"`
+                              : `Gamepass ID ${gamepassCheck.gamepassId}`}{' '}
+                            terverifikasi ({gamepassCheck.detectedPriceRobux} R$
+                            {gamepassCheck.creatorName ? ` · oleh ${gamepassCheck.creatorName}` : ''}).
                           </p>
                         )}
                         <p className="text-label-sm text-light-on-surface-variant">
-                          Metode Gamepass tidak perlu bergabung ke grup komunitas.
+                          Harga Gamepass dicek langsung ke server Roblox dan metode ini tidak perlu bergabung ke grup komunitas.
                         </p>
                       </div>
                     )}
@@ -1198,6 +1543,12 @@ export function KatalogProdukScreen({
                           type="text"
                           value={voucherInput}
                           onChange={(e) => setVoucherInput(e.target.value.toUpperCase())}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleApplyVoucher();
+                            }
+                          }}
                           placeholder="Contoh: RICEN10 atau HEMAT2K"
                           className="flex-1 min-h-10 px-3 py-2 rounded-md border border-light-outline-variant font-mono text-body-md uppercase focus:border-light-primary focus:outline-none"
                         />
@@ -1218,6 +1569,24 @@ export function KatalogProdukScreen({
                         </p>
                       )}
                     </div>
+
+                    <label className="flex flex-col gap-1.5">
+                      <span className="font-label text-label-md text-light-on-surface">
+                        Nomor WhatsApp Notifikasi Status (Opsional)
+                      </span>
+                      <input
+                        type="tel"
+                        value={buyerWhatsapp}
+                        onChange={(e) => setBuyerWhatsapp(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                          }
+                        }}
+                        placeholder="Contoh: 081234567890 (untuk info status pesanan)"
+                        className="w-full min-h-10 px-3 py-2 rounded-md border border-light-outline-variant font-mono text-body-md focus:border-light-primary focus:outline-none"
+                      />
+                    </label>
 
                     <div className="flex flex-col gap-1.5">
                       <span className="font-label text-label-md text-light-on-surface">
@@ -1263,7 +1632,7 @@ export function KatalogProdukScreen({
                     <div className="pt-3 border-t border-light-surface-container flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <span className="font-label text-label-sm text-light-on-surface-variant block">
-                          {selectedPkg ? selectedPkg.name : 'Pilih paket Robux'}
+                          {activeItemName} · {DELIVERY_METHOD_META[deliveryMethod].shortLabel}
                           {verifiedRoblox ? ` · @${verifiedRoblox.username}` : ''}
                           {discount > 0 ? ` · Hemat ${formatRupiah(discount)}` : ''}
                         </span>
@@ -1272,8 +1641,9 @@ export function KatalogProdukScreen({
                         </span>
                       </div>
                       <button
-                        type="submit"
-                        disabled={orderSubmitting || !selectedPkg}
+                        type="button"
+                        onClick={() => void handleOrderSubmit()}
+                        disabled={orderSubmitting || checkingGamepass || (!selectedPkg && !isCustomMode)}
                         className="px-6 py-2.5 min-h-11 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 font-label text-label-lg whitespace-nowrap cursor-pointer transition-colors"
                       >
                         {orderSubmitting
@@ -1358,97 +1728,110 @@ export function KatalogProdukScreen({
         {activeTab === 'cek-pesanan' && (
           <section className="flex flex-col gap-5">
             {activeInvoice ? (
-              <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3.5 sm:p-6 flex flex-col gap-4 sm:gap-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 sm:pb-4 border-b border-light-surface-container">
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setActiveInvoiceId(null)}
-                      className="inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline cursor-pointer mb-1.5"
-                    >
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        arrow_back
+              <div className="flex flex-col gap-5">
+                {/* Unboxed Header & Flat Progress Stepper */}
+                <div className="flex flex-col gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setActiveInvoiceId(null)}
+                        className="inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline cursor-pointer mb-2"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          arrow_back
+                        </span>
+                        <span>Semua Pesanan</span>
+                      </button>
+                      <h1 className="font-headline text-title-lg sm:text-headline-md text-light-on-surface break-words">
+                        Invoice {activeInvoice.id}
+                      </h1>
+                      <p className="font-body text-label-md sm:text-body-md text-light-on-surface-variant break-words mt-0.5">
+                        Ref <span className="font-mono">{activeInvoice.tripayReference}</span> · {activeInvoice.createdAt}
+                      </p>
+                    </div>
+
+                    <div className="sm:text-right shrink-0">
+                      <span className="font-label text-label-sm text-light-on-surface-variant block">
+                        Status Pesanan
                       </span>
-                      <span>Semua Pesanan</span>
-                    </button>
-                    <h1 className="font-headline text-title-lg sm:text-headline-md text-light-on-surface break-words">
-                      Invoice {activeInvoice.id}
-                    </h1>
-                    <p className="font-body text-label-md sm:text-body-md text-light-on-surface-variant break-words">
-                      Ref: <span className="font-mono">{activeInvoice.tripayReference}</span> · {activeInvoice.createdAt}
-                    </p>
-                  </div>
-
-                  <div className="sm:text-right shrink-0">
-                    <span className="font-label text-label-sm text-light-on-surface-variant block">
-                      Status Pesanan
-                    </span>
-                    <span
-                      className={`font-headline text-title-md ${
-                        activeInvoice.status === 'success'
-                          ? 'text-success'
-                          : activeInvoice.status === 'failed'
-                            ? 'text-light-error'
-                            : activeInvoice.status === 'refunded'
-                              ? 'text-light-primary'
-                              : 'text-warning'
-                      }`}
-                    >
-                      {statusLabel(activeInvoice.status)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Order Progress Steps */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-                  {(
-                    [
-                      { key: 'pending', title: '1. Menunggu Bayar', desc: 'Invoice aktif' },
-                      { key: 'paid', title: '2. Pembayaran Masuk', desc: 'Dana diterima' },
-                      {
-                        key: 'processing',
-                        title: '3. Diproses',
-                        desc: `Percobaan ${activeInvoice.deliveryQueueAttempts}/${activeInvoice.maxAttempts}`,
-                      },
-                      {
-                        key: 'success',
-                        title:
-                          activeInvoice.status === 'refunded'
-                            ? '4. Refund'
+                      <span
+                        className={`font-headline text-title-md ${
+                          activeInvoice.status === 'success'
+                            ? 'text-success'
                             : activeInvoice.status === 'failed'
-                              ? '4. Gagal'
-                              : '4. Terkirim',
-                        desc: activeInvoice.deliveryNote,
-                      },
-                    ] as const
-                  ).map((step, idx) => {
-                    const orderFlow = ['pending', 'paid', 'processing', 'success'];
-                    const currentIdx =
-                      activeInvoice.status === 'failed' || activeInvoice.status === 'refunded'
-                        ? 3
-                        : orderFlow.indexOf(activeInvoice.status);
-                    const reached = idx <= currentIdx;
-                    return (
-                      <div
-                        key={step.key}
-                        className={`p-2.5 sm:p-3 rounded-lg border ${
-                          reached
-                            ? 'border-light-primary bg-light-surface-variant/40'
-                            : 'border-light-outline-variant bg-light-surface-container-low'
+                              ? 'text-light-error'
+                              : activeInvoice.status === 'refunded'
+                                ? 'text-light-primary'
+                                : 'text-warning'
                         }`}
                       >
-                        <p className="font-label text-label-md text-light-on-surface">{step.title}</p>
-                        <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5 line-clamp-2">
-                          {step.desc}
-                        </p>
-                      </div>
-                    );
-                  })}
+                        {statusLabel(activeInvoice.status)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Clean Stepper Strip (No Nested Boxes) */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-light-outline-variant/60">
+                    {(
+                      [
+                        { key: 'pending', num: '01', title: 'Menunggu Bayar', desc: 'Invoice aktif' },
+                        { key: 'paid', num: '02', title: 'Pembayaran Masuk', desc: 'Dana diterima' },
+                        {
+                          key: 'processing',
+                          num: '03',
+                          title: 'Diproses',
+                          desc: `Antrean ${activeInvoice.deliveryQueueAttempts}/${activeInvoice.maxAttempts}`,
+                        },
+                        {
+                          key: 'success',
+                          num: '04',
+                          title:
+                            activeInvoice.status === 'refunded'
+                              ? 'Refund'
+                              : activeInvoice.status === 'failed'
+                                ? 'Gagal'
+                                : 'Terkirim',
+                          desc: activeInvoice.deliveryNote,
+                        },
+                      ] as const
+                    ).map((step, idx) => {
+                      const orderFlow = ['pending', 'paid', 'processing', 'success'];
+                      const currentIdx =
+                        activeInvoice.status === 'failed' || activeInvoice.status === 'refunded'
+                          ? 3
+                          : orderFlow.indexOf(activeInvoice.status);
+                      const reached = idx <= currentIdx;
+                      return (
+                        <div key={step.key} className="flex flex-col gap-1 pt-1">
+                          <div
+                            className={`h-1 w-full rounded-full mb-1.5 ${
+                              reached ? 'bg-light-primary' : 'bg-light-outline-variant/40'
+                            }`}
+                          />
+                          <p
+                            className={`font-label text-label-md ${
+                              reached ? 'text-light-on-surface' : 'text-light-on-surface-variant'
+                            }`}
+                          >
+                            <span className="font-mono text-label-sm mr-1.5 text-light-primary">
+                              {step.num}
+                            </span>
+                            {step.title}
+                          </p>
+                          <p className="font-body text-label-sm text-light-on-surface-variant line-clamp-2">
+                            {step.desc}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
-                  {/* Payment Details (QRIS / VA) */}
-                  <div className="lg:col-span-6 border border-light-outline-variant rounded-xl p-3 sm:p-5 flex flex-col gap-3.5 sm:gap-4 min-w-0">
+                {/* Single Outer Border Container Divided by Hairline Splits */}
+                <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-light-outline-variant/60">
+                  {/* Left: Payment QR / VA & Totals */}
+                  <div className="lg:col-span-6 p-4 sm:p-6 flex flex-col gap-4 min-w-0">
                     <h2 className="font-headline text-title-md text-light-on-surface">
                       Rincian Pembayaran
                     </h2>
@@ -1459,7 +1842,7 @@ export function KatalogProdukScreen({
                       onCopy={handleCopy}
                     />
 
-                    <dl className="flex flex-col gap-2.5 text-label-md sm:text-body-md pt-1">
+                    <dl className="flex flex-col gap-2.5 text-label-md sm:text-body-md pt-2 border-t border-light-outline-variant/50">
                       <div className="flex items-start justify-between gap-3">
                         <dt className="text-light-on-surface-variant shrink-0">Saluran</dt>
                         <dd className="text-right font-label text-light-on-surface min-w-0 break-words">
@@ -1488,7 +1871,7 @@ export function KatalogProdukScreen({
                           </dd>
                         </div>
                       )}
-                      <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-light-surface-container">
+                      <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-light-outline-variant/50">
                         <dt className="font-label text-light-on-surface shrink-0">Total Bayar</dt>
                         <dd className="text-right font-mono text-title-md font-bold text-light-primary tabular-nums">
                           {formatRupiah(activeInvoice.totalPaid)}
@@ -1501,7 +1884,7 @@ export function KatalogProdukScreen({
                         <button
                           type="button"
                           onClick={() => onSimulateTripayWebhook(activeInvoice.id)}
-                          className="w-full py-2.5 px-4 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md cursor-pointer"
+                          className="w-full py-2.5 px-4 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md cursor-pointer transition-colors"
                         >
                           Konfirmasi Pembayaran (Simulasi)
                         </button>
@@ -1512,48 +1895,54 @@ export function KatalogProdukScreen({
                     )}
                   </div>
 
-                  {/* Delivery Info & Complaint */}
-                  <div className="lg:col-span-6 border border-light-outline-variant rounded-xl p-3 sm:p-5 flex flex-col gap-4 justify-between min-w-0">
-                    <div className="flex flex-col gap-3">
+                  {/* Right: Delivery Details & Complaint */}
+                  <div className="lg:col-span-6 p-4 sm:p-6 border-t lg:border-t-0 border-light-outline-variant/60 flex flex-col gap-5 justify-between min-w-0">
+                    <div className="flex flex-col gap-3.5">
                       <h2 className="font-headline text-title-md text-light-on-surface">
                         Detail Pengiriman Robux
                       </h2>
-                      <dl className="flex flex-col gap-2.5 text-label-md sm:text-body-md">
-                        <div className="flex items-start justify-between gap-3">
+                      <dl className="flex flex-col divide-y divide-light-outline-variant/40 text-label-md sm:text-body-md">
+                        <div className="py-2.5 flex items-start justify-between gap-3">
                           <dt className="text-light-on-surface-variant shrink-0">Username Roblox</dt>
                           <dd className="text-right font-mono text-light-on-surface min-w-0 break-all">
                             @{activeInvoice.robloxUsername} (ID {activeInvoice.robloxUserId})
                           </dd>
                         </div>
-                        <div className="flex items-start justify-between gap-3">
+                        <div className="py-2.5 flex items-start justify-between gap-3">
                           <dt className="text-light-on-surface-variant shrink-0">Nominal Robux</dt>
                           <dd className="text-right font-mono font-semibold text-light-primary tabular-nums">
                             {formatRobux(activeInvoice.robuxAmount)}
                           </dd>
                         </div>
-                        <div className="flex items-start justify-between gap-3">
+                        <div className="py-2.5 flex items-start justify-between gap-3">
                           <dt className="text-light-on-surface-variant shrink-0">Metode Kirim</dt>
                           <dd className="text-right font-label text-light-on-surface">
                             {DELIVERY_METHOD_META[activeInvoice.deliveryMethod].shortLabel}
                           </dd>
                         </div>
                         {activeInvoice.gamepassCheck && (
-                          <div className="flex items-start justify-between gap-3">
+                          <div className="py-2.5 flex items-start justify-between gap-3">
                             <dt className="text-light-on-surface-variant shrink-0">Gamepass</dt>
                             <dd className="text-right font-mono text-label-md text-success min-w-0 break-words">
                               ID {activeInvoice.gamepassCheck.gamepassId} ({activeInvoice.gamepassCheck.detectedPriceRobux} R$)
                             </dd>
                           </div>
                         )}
+                        <div className="py-2.5 flex flex-col gap-1">
+                          <dt className="text-light-on-surface-variant">Catatan Status</dt>
+                          <dd className="text-light-on-surface text-label-md leading-relaxed">
+                            {activeInvoice.deliveryNote}
+                          </dd>
+                        </div>
                       </dl>
                     </div>
 
-                    <div className="pt-4 border-t border-light-surface-container">
+                    <div className="pt-4 border-t border-light-outline-variant/50">
                       <h3 className="font-label text-label-md text-light-on-surface mb-2">
                         Ajukan Kendala Pesanan
                       </h3>
                       {activeInvoice.complaint ? (
-                        <div className="p-3 rounded-lg bg-warning-container text-on-warning-container text-body-md">
+                        <div className="p-3.5 rounded-lg bg-warning-container text-on-warning-container text-body-md">
                           <p className="font-label text-label-md">
                             Laporan ({activeInvoice.complaint.status}) · {activeInvoice.complaint.submittedAt}
                           </p>
@@ -1570,7 +1959,7 @@ export function KatalogProdukScreen({
                           />
                           <button
                             type="submit"
-                            className="px-4 py-2 min-h-10 rounded-md border border-light-outline-variant bg-light-surface-container-low hover:border-light-primary font-label text-label-md cursor-pointer whitespace-nowrap shrink-0"
+                            className="px-4 py-2 min-h-10 rounded-md bg-light-surface-container-low hover:bg-light-surface-variant font-label text-label-md cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                           >
                             Kirim
                           </button>

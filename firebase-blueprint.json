@@ -293,6 +293,18 @@
           "type": "string",
           "maxLength": 64
         },
+        "tripayQrUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tripayCheckoutUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "buyerContact": {
+          "type": "string",
+          "maxLength": 64
+        },
         "voucherCode": {
           "type": "string",
           "maxLength": 32

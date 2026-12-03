@@ -3,13 +3,15 @@ import {
   DELIVERY_METHOD_META,
   PRIMARY_ROBLOX_GROUP_NAME,
   PRIMARY_ROBLOX_GROUP_URL,
+  calculateCustomRobuxPricing,
+  calculateDeliveryMethodPrice,
   calculateGamepassGrossRobux,
   formatRobux,
   formatRobloxGroupStatus,
   formatRupiah,
   validatePayoutCommunityEligibility,
   validateRobloxUsernameReal,
-  verifyGamepassInput,
+  verifyGamepassLive,
 } from '../data/seedData';
 import type {
   ActiveScreen,
@@ -35,6 +37,7 @@ interface DashboardResellerScreenProps {
   onToggleDarkMode: () => void;
   onCreateOrder: (payload: {
     packageId: string;
+    customRobuxAmount?: number;
     robloxCheck: RobloxUsernameCheck;
     deliveryMethod: DeliveryMethodType;
     gamepassCheck?: GamepassCheckResult;
@@ -70,6 +73,8 @@ export function DashboardResellerScreen({
   // Order dengan Saldo state
   const availablePackages = packages.filter((p) => p.available);
   const [selectedPkgId, setSelectedPkgId] = useState(availablePackages[0]?.id ?? 'rbx-100');
+  const [isCustomMode, setIsCustomMode] = useState(false);
+  const [customRobuxInput, setCustomRobuxInput] = useState('350');
   const activePkg = availablePackages.find((p) => p.id === selectedPkgId) ?? availablePackages[0];
   const [robloxInput, setRobloxInput] = useState('');
   const [robloxCheck, setRobloxCheck] = useState<RobloxUsernameCheck | null>(null);
@@ -78,6 +83,8 @@ export function DashboardResellerScreen({
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethodType>('payout_komunitas');
   const [gamepassInput, setGamepassInput] = useState('');
   const [gamepassCheck, setGamepassCheck] = useState<GamepassCheckResult | null>(null);
+  const [checkingGamepass, setCheckingGamepass] = useState(false);
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [orderFeedback, setOrderFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -88,8 +95,33 @@ export function DashboardResellerScreen({
   const [mutationFilter, setMutationFilter] = useState<'Semua' | WalletMutation['type']>('Semua');
 
   const level = currentUser.resellerLevel ?? 'Silver';
-  const getResellerPrice = (pkg: RobuxPackage) =>
+  const getTierBasePrice = (pkg: Pick<RobuxPackage, 'silverPrice' | 'goldPrice'>) =>
     level === 'Gold' ? pkg.goldPrice : pkg.silverPrice;
+
+  const parsedCustomRobux = useMemo(() => {
+    const raw = Number(customRobuxInput.replace(/[^0-9]/g, ''));
+    if (!Number.isFinite(raw) || raw < 50) return 50;
+    return Math.min(50000, Math.round(raw));
+  }, [customRobuxInput]);
+
+  const customPricing = useMemo(
+    () => calculateCustomRobuxPricing(parsedCustomRobux),
+    [parsedCustomRobux]
+  );
+
+  const activeRobuxAmount = isCustomMode
+    ? customPricing.robuxAmount
+    : (activePkg?.robuxAmount ?? 100);
+  const activeTierBasePrice = isCustomMode
+    ? getTierBasePrice(customPricing)
+    : activePkg
+      ? getTierBasePrice(activePkg)
+      : 0;
+  const activeMethodPrice = calculateDeliveryMethodPrice(activeTierBasePrice, deliveryMethod);
+  const getResellerPrice = (
+    pkg: Pick<RobuxPackage, 'silverPrice' | 'goldPrice'>,
+    method: DeliveryMethodType = deliveryMethod
+  ) => calculateDeliveryMethodPrice(getTierBasePrice(pkg), method);
 
   const resellerOrders = useMemo(
     () => orders.filter((o) => o.userId === currentUser.id),
@@ -147,25 +179,40 @@ export function DashboardResellerScreen({
     }
   };
 
-  const handleValidateGamepass = () => {
-    if (!activePkg) return;
+  const handleValidateGamepass = async () => {
+    if ((!activePkg && !isCustomMode) || checkingGamepass) return;
     setOrderFeedback(null);
-    const check = verifyGamepassInput(gamepassInput, activePkg.robuxAmount);
-    if (!check.ok || !check.result) {
-      setGamepassCheck(null);
-      setOrderFeedback({
-        type: 'error',
-        message: check.error ?? 'Tautan Gamepass tidak valid.',
-      });
-      return;
+    setCheckingGamepass(true);
+    try {
+      const check = await verifyGamepassLive(gamepassInput, activeRobuxAmount);
+      if (!check.ok || !check.result) {
+        setGamepassCheck(null);
+        setOrderFeedback({
+          type: 'error',
+          message: check.error ?? 'Tautan Gamepass tidak valid.',
+        });
+        return;
+      }
+      setGamepassCheck(check.result);
+    } finally {
+      setCheckingGamepass(false);
     }
-    setGamepassCheck(check.result);
   };
 
-  const handleInstantOrderSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!activePkg || checkingRoblox) return;
+  const handleInstantOrderSubmit = async () => {
+    if ((!activePkg && !isCustomMode) || checkingRoblox || checkingGamepass || orderSubmitting) return;
     setOrderFeedback(null);
+
+    if (isCustomMode) {
+      const raw = Number(customRobuxInput.replace(/[^0-9]/g, ''));
+      if (!Number.isFinite(raw) || raw < 50 || raw > 50000) {
+        setOrderFeedback({
+          type: 'error',
+          message: 'Nominal custom Robux harus antara 50 hingga 50.000 Robux.',
+        });
+        return;
+      }
+    }
 
     const cleanInput = robloxInput.trim().replace(/^@/, '').toLowerCase();
     if (!cleanInput) {
@@ -220,10 +267,17 @@ export function DashboardResellerScreen({
       }
     }
 
-    let verifiedGp = gamepassCheck ?? undefined;
+    let verifiedGp =
+      gamepassCheck &&
+      gamepassCheck.requiredGrossRobux === calculateGamepassGrossRobux(activeRobuxAmount)
+        ? gamepassCheck
+        : undefined;
     if (deliveryMethod === 'gamepass' && !verifiedGp) {
-      const check = verifyGamepassInput(gamepassInput, activePkg.robuxAmount);
+      setCheckingGamepass(true);
+      const check = await verifyGamepassLive(gamepassInput, activeRobuxAmount);
+      setCheckingGamepass(false);
       if (!check.ok || !check.result) {
+        setGamepassCheck(null);
         setOrderFeedback({
           type: 'error',
           message: check.error ?? 'Verifikasi tautan Gamepass terlebih dahulu.',
@@ -234,30 +288,36 @@ export function DashboardResellerScreen({
       setGamepassCheck(verifiedGp);
     }
 
-    const res = await onCreateOrder({
-      packageId: activePkg.id,
-      robloxCheck: verifiedUser,
-      deliveryMethod,
-      gamepassCheck: verifiedGp,
-      paymentChannel: 'Saldo Dompet',
-    });
-
-    if (!res.ok || !res.order) {
-      setOrderFeedback({
-        type: 'error',
-        message: res.error ?? 'Gagal memproses Order dengan Saldo.',
+    setOrderSubmitting(true);
+    try {
+      const res = await onCreateOrder({
+        packageId: isCustomMode ? 'rbx-custom' : (activePkg?.id ?? 'rbx-100'),
+        customRobuxAmount: isCustomMode ? customPricing.robuxAmount : undefined,
+        robloxCheck: verifiedUser,
+        deliveryMethod,
+        gamepassCheck: verifiedGp,
+        paymentChannel: 'Saldo Dompet',
       });
-      return;
-    }
 
-    setRobloxInput('');
-    setRobloxCheck(null);
-    setGamepassInput('');
-    setGamepassCheck(null);
-    setOrderFeedback({
-      type: 'success',
-      message: `Order ${res.order.id} (${res.order.packageName}) ke @${res.order.robloxUsername} berstatus ${res.order.status}.`,
-    });
+      if (!res.ok || !res.order) {
+        setOrderFeedback({
+          type: 'error',
+          message: res.error ?? 'Gagal memproses Order dengan Saldo.',
+        });
+        return;
+      }
+
+      setRobloxInput('');
+      setRobloxCheck(null);
+      setGamepassInput('');
+      setGamepassCheck(null);
+      setOrderFeedback({
+        type: 'success',
+        message: `Order ${res.order.id} (${res.order.packageName}) ke @${res.order.robloxUsername} berstatus ${res.order.status}.`,
+      });
+    } finally {
+      setOrderSubmitting(false);
+    }
   };
 
   const handleDepositSubmit = (e: FormEvent) => {
@@ -268,12 +328,15 @@ export function DashboardResellerScreen({
   };
 
   const handleExportCsv = () => {
-    const header = 'Paket Robux,Jumlah R$,Harga Publik,Harga Silver,Harga Gold,Komisi Level Aktif\n';
+    const header =
+      'Paket Robux,Jumlah R$,Harga Publik Payout (Rp 125/R$),Harga Silver,Harga Gold,Gamepass Gold (Rp 120/R$),Via Username Gold (Rp 145/R$),Komisi Level Aktif\n';
     const rows = packages
       .map((pkg) => {
-        const myPrice = getResellerPrice(pkg);
+        const myPrice = getResellerPrice(pkg, 'payout_komunitas');
         const comm = pkg.basePrice - myPrice;
-        return `"${pkg.name}",${pkg.robuxAmount},${pkg.basePrice},${pkg.silverPrice},${pkg.goldPrice},${comm}`;
+        const gpGold = calculateDeliveryMethodPrice(pkg.goldPrice, 'gamepass');
+        const usnGold = calculateDeliveryMethodPrice(pkg.goldPrice, 'via_username');
+        return `"${pkg.name}",${pkg.robuxAmount},${pkg.basePrice},${pkg.silverPrice},${pkg.goldPrice},${gpGold},${usnGold},${comm}`;
       })
       .join('\n');
 
@@ -617,13 +680,13 @@ export function DashboardResellerScreen({
             </div>
           )}
 
-          {activeTab === 'order-saldo' && activePkg && (
+          {activeTab === 'order-saldo' && (activePkg || isCustomMode) && (
             <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-xl max-w-3xl">
               <h2 className="font-headline text-title-lg text-light-on-surface mb-1">
                 Order Robux Instan dengan Saldo Dompet
               </h2>
               <p className="font-body text-body-md text-light-on-surface-variant mb-gutter-lg">
-                Tanpa checkout manual Tripay. Saldo langsung terpotong sesuai harga level {level} dan komisi otomatis tercatat.
+                Tanpa checkout manual Tripay. Saldo langsung terpotong sesuai harga level {level} &amp; metode kirim, serta komisi otomatis tercatat.
               </p>
 
               {orderFeedback && (
@@ -642,7 +705,7 @@ export function DashboardResellerScreen({
                 </div>
               )}
 
-              <form onSubmit={handleInstantOrderSubmit} className="flex flex-col gap-gutter-md">
+              <form onSubmit={(e) => e.preventDefault()} className="flex flex-col gap-gutter-md">
                 {/* 1. Username Roblox */}
                 <div className="flex flex-col gap-1.5">
                   <span className="font-label text-label-md text-light-on-surface">
@@ -653,6 +716,12 @@ export function DashboardResellerScreen({
                       type="text"
                       value={robloxInput}
                       onChange={(e) => setRobloxInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleValidateUsername();
+                        }
+                      }}
                       placeholder="Masukkan username Roblox asli"
                       className="flex-1 min-h-10 px-3 py-2 rounded-md border border-light-outline-variant text-body-md focus:border-light-primary focus:outline-none"
                     />
@@ -695,69 +764,157 @@ export function DashboardResellerScreen({
 
                 {/* 2. Pilih Nominal Robux */}
                 <div className="flex flex-col gap-1.5">
-                  <span className="font-label text-label-md text-light-on-surface">
-                    2. Pilih Nominal Robux (Tarif Level {level})
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {availablePackages.map((pkg) => {
-                      const myPrice = getResellerPrice(pkg);
-                      const commission = pkg.basePrice - myPrice;
-                      return (
-                        <button
-                          key={pkg.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedPkgId(pkg.id);
-                            setGamepassCheck(null);
-                          }}
-                          className={`p-3 rounded-lg border text-left cursor-pointer flex items-center justify-between gap-2 ${
-                            selectedPkgId === pkg.id
-                              ? 'border-light-primary bg-light-surface-variant/60'
-                              : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary'
-                          }`}
-                        >
-                          <div>
-                            <span className="font-label text-label-md text-light-on-surface block">
-                              {pkg.name}
-                            </span>
-                            <span className="font-body text-label-sm text-success">
-                              Komisi +{formatRupiah(commission)}
-                            </span>
-                          </div>
-                          <span className="font-mono text-mono-md font-semibold text-light-primary tabular-nums">
-                            {formatRupiah(myPrice)}
-                          </span>
-                        </button>
-                      );
-                    })}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-label-md text-light-on-surface">
+                      2. Pilih Nominal Robux (Tarif Level {level})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomMode((prev) => !prev);
+                        setGamepassCheck(null);
+                      }}
+                      className={`px-3 py-1 rounded-md font-label text-label-sm cursor-pointer ${
+                        isCustomMode
+                          ? 'bg-light-primary text-light-on-primary'
+                          : 'border border-light-primary/40 bg-light-surface-variant text-light-primary'
+                      }`}
+                    >
+                      {isCustomMode ? 'Kembali ke Paket' : 'Nominal Custom (50–50.000 R$)'}
+                    </button>
                   </div>
+
+                  {isCustomMode ? (
+                    <div className="p-3 rounded-lg border border-light-primary/50 bg-light-surface-container-low flex flex-col gap-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                        <label className="flex-1 flex flex-col gap-1">
+                          <span className="font-label text-label-sm text-light-on-surface">
+                            Jumlah Robux Custom (50 – 50.000 R$)
+                          </span>
+                          <input
+                            type="number"
+                            min={50}
+                            max={50000}
+                            value={customRobuxInput}
+                            onChange={(e) => {
+                              setCustomRobuxInput(e.target.value);
+                              setGamepassCheck(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') e.preventDefault();
+                            }}
+                            className="w-full min-h-10 px-3 py-2 rounded-md border border-light-outline-variant bg-light-surface-container-lowest font-mono text-body-md focus:border-light-primary focus:outline-none"
+                          />
+                        </label>
+                        <div className="text-left sm:text-right">
+                          <span className="font-body text-label-sm text-success block">
+                            Komisi +{formatRupiah(Math.max(0, calculateDeliveryMethodPrice(customPricing.basePrice, deliveryMethod) - activeMethodPrice))}
+                          </span>
+                          <span className="font-mono text-title-md font-bold text-light-primary tabular-nums">
+                            {formatRupiah(activeMethodPrice)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[150, 350, 500, 1000, 3000].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              setCustomRobuxInput(String(preset));
+                              setGamepassCheck(null);
+                            }}
+                            className={`px-2.5 py-1 rounded-md border font-mono text-label-sm cursor-pointer ${
+                              parsedCustomRobux === preset
+                                ? 'border-light-primary bg-light-surface-variant text-light-primary'
+                                : 'border-light-outline-variant bg-light-surface-container-lowest'
+                            }`}
+                          >
+                            {formatRobux(preset)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {availablePackages.map((pkg) => {
+                        const myPrice = getResellerPrice(pkg, deliveryMethod);
+                        const publicMethodPrice = calculateDeliveryMethodPrice(
+                          pkg.basePrice,
+                          deliveryMethod
+                        );
+                        const commission = Math.max(0, publicMethodPrice - myPrice);
+                        return (
+                          <button
+                            key={pkg.id}
+                            type="button"
+                            onClick={() => {
+                              setIsCustomMode(false);
+                              setSelectedPkgId(pkg.id);
+                              setGamepassCheck(null);
+                            }}
+                            className={`p-3 rounded-lg border text-left cursor-pointer flex items-center justify-between gap-2 ${
+                              selectedPkgId === pkg.id
+                                ? 'border-light-primary bg-light-surface-variant/60'
+                                : 'border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary'
+                            }`}
+                          >
+                            <div>
+                              <span className="font-label text-label-md text-light-on-surface block">
+                                {pkg.name}
+                              </span>
+                              <span className="font-body text-label-sm text-success">
+                                Komisi +{formatRupiah(commission)}
+                              </span>
+                            </div>
+                            <span className="font-mono text-mono-md font-semibold text-light-primary tabular-nums">
+                              {formatRupiah(myPrice)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* 3. Metode Pengiriman */}
                 <div className="flex flex-col gap-1.5">
                   <span className="font-label text-label-md text-light-on-surface">
-                    3. Metode Pengiriman Robux
+                    3. Metode Pengiriman Robux (Harga Real Market)
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {(Object.values(DELIVERY_METHOD_META)).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setDeliveryMethod(m.id)}
-                        className={`p-3 rounded-lg border text-left cursor-pointer ${
-                          deliveryMethod === m.id
-                            ? 'border-light-primary bg-light-surface-variant/60'
-                            : 'border-light-outline-variant bg-light-surface-container-lowest'
-                        }`}
-                      >
-                        <span className="font-label text-label-md text-light-on-surface block">
-                          {m.shortLabel}
-                        </span>
-                        <span className="font-body text-label-sm text-light-on-surface-variant">
-                          {m.speed}
-                        </span>
-                      </button>
-                    ))}
+                    {Object.values(DELIVERY_METHOD_META).map((m) => {
+                      const methodPrice = calculateDeliveryMethodPrice(activeTierBasePrice, m.id);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setDeliveryMethod(m.id)}
+                          className={`p-3 rounded-lg border text-left cursor-pointer flex flex-col justify-between gap-1 ${
+                            deliveryMethod === m.id
+                              ? 'border-light-primary bg-light-surface-variant/60'
+                              : 'border-light-outline-variant bg-light-surface-container-lowest'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-label text-label-md text-light-on-surface">
+                                {m.shortLabel}
+                              </span>
+                              <span className="font-label text-label-sm text-light-primary">
+                                {m.priceTag}
+                              </span>
+                            </div>
+                            <span className="font-body text-label-sm text-light-on-surface-variant block mt-0.5">
+                              {m.speed}
+                            </span>
+                          </div>
+                          <span className="font-mono text-label-md font-semibold text-light-primary tabular-nums pt-1 border-t border-light-surface-container">
+                            {formatRupiah(methodPrice)}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {deliveryMethod === 'payout_komunitas' && (
@@ -818,7 +975,7 @@ export function DashboardResellerScreen({
                       <p className="text-label-md text-light-on-surface">
                         Nominal Gamepass kotor (mengikuti pajak resmi 30% Roblox):{' '}
                         <span className="font-mono font-semibold text-light-primary">
-                          {calculateGamepassGrossRobux(activePkg.robuxAmount)} R$
+                          {calculateGamepassGrossRobux(activeRobuxAmount)} R$
                         </span>
                       </p>
                       <div className="flex flex-col sm:flex-row gap-2">
@@ -829,24 +986,35 @@ export function DashboardResellerScreen({
                             setGamepassInput(e.target.value);
                             setGamepassCheck(null);
                           }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleValidateGamepass();
+                            }
+                          }}
                           placeholder="https://www.roblox.com/game-pass/882910441"
                           className="flex-1 min-h-10 px-3 py-2 rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-body-md focus:border-light-primary focus:outline-none"
                         />
                         <button
                           type="button"
-                          onClick={handleValidateGamepass}
-                          className="px-4 py-2 min-h-10 rounded-md border border-light-primary text-light-primary font-label text-label-md whitespace-nowrap cursor-pointer"
+                          disabled={checkingGamepass}
+                          onClick={() => void handleValidateGamepass()}
+                          className="px-4 py-2 min-h-10 rounded-md border border-light-primary text-light-primary disabled:opacity-60 font-label text-label-md whitespace-nowrap cursor-pointer"
                         >
-                          Verifikasi Gamepass
+                          {checkingGamepass ? 'Mengecek Gamepass...' : 'Verifikasi Live Gamepass'}
                         </button>
                       </div>
                       {gamepassCheck && (
                         <p className="text-label-md text-success">
-                          Gamepass ID {gamepassCheck.gamepassId} terverifikasi ({gamepassCheck.detectedPriceRobux} R$).
+                          {gamepassCheck.gamepassName
+                            ? `Gamepass "${gamepassCheck.gamepassName}"`
+                            : `Gamepass ID ${gamepassCheck.gamepassId}`}{' '}
+                          terverifikasi ({gamepassCheck.detectedPriceRobux} R$
+                          {gamepassCheck.creatorName ? ` · oleh ${gamepassCheck.creatorName}` : ''}).
                         </p>
                       )}
                       <p className="text-label-sm text-light-on-surface-variant">
-                        Metode Gamepass tidak perlu bergabung ke grup komunitas.
+                        Harga dicek langsung ke server Roblox. Metode Gamepass tidak perlu bergabung ke grup komunitas.
                       </p>
                     </div>
                   )}
@@ -861,17 +1029,19 @@ export function DashboardResellerScreen({
                 <div className="pt-gutter-md border-t border-light-surface-container flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <span className="font-label text-label-md text-light-on-surface-variant block">
-                      Potong Saldo Dompet
+                      Potong Saldo Dompet ({formatRobux(activeRobuxAmount)} · {DELIVERY_METHOD_META[deliveryMethod].shortLabel})
                     </span>
                     <span className="font-mono text-headline-md text-light-primary font-bold tabular-nums">
-                      {formatRupiah(getResellerPrice(activePkg))}
+                      {formatRupiah(activeMethodPrice)}
                     </span>
                   </div>
                   <button
-                    type="submit"
-                    className="px-6 py-2.5 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg cursor-pointer"
+                    type="button"
+                    onClick={() => void handleInstantOrderSubmit()}
+                    disabled={orderSubmitting || checkingGamepass}
+                    className="px-6 py-2.5 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 font-label text-label-lg cursor-pointer"
                   >
-                    Order Sekarang dengan Saldo
+                    {orderSubmitting ? 'Memproses...' : 'Order Sekarang dengan Saldo'}
                   </button>
                 </div>
               </form>
@@ -880,9 +1050,9 @@ export function DashboardResellerScreen({
 
           {activeTab === 'daftar-harga' && (
             <section className="flex flex-col gap-gutter-md">
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
                 <p className="font-body text-body-md text-light-on-surface-variant">
-                  Perbandingan harga Robux untuk Pelanggan Umum, Reseller Silver, dan Reseller Gold.
+                  Tarif dasar Payout Komunitas (<strong>Rp 125 / R$</strong>) untuk Pelanggan Umum, Silver, dan Gold. Metode <strong>Gamepass Rp 120 / R$</strong> dan <strong>Via Username Rp 145 / R$</strong>.
                 </p>
                 <button
                   type="button"
@@ -911,7 +1081,7 @@ export function DashboardResellerScreen({
                     </thead>
                     <tbody className="divide-y divide-light-surface-container text-body-md">
                       {packages.map((pkg) => {
-                        const myPrice = getResellerPrice(pkg);
+                        const myPrice = getResellerPrice(pkg, 'payout_komunitas');
                         return (
                           <tr key={pkg.id} className="hover:bg-light-surface-container-low/60">
                             <td className="py-3 px-4 font-label text-light-on-surface">

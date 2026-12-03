@@ -51,6 +51,39 @@ export function calculateGamepassGrossRobux(netRobux: number): number {
   return Math.ceil(netRobux / 0.7);
 }
 
+/**
+ * Indonesian Robux real-life market rates per 1 Robux:
+ * - Gamepass (5-7 days pending, tax covered in gross price): Rp 120 / R$
+ * - Payout Komunitas (instant group funds, 14-day join rule): Rp 125 / R$
+ * - Via Username (gift/direct without group wait): Rp 145 / R$
+ */
+export function calculateDeliveryMethodPrice(
+  standardPriceRp: number,
+  method: DeliveryMethodType
+): number {
+  if (method === 'gamepass') {
+    return Math.max(1000, Math.round((standardPriceRp * 120) / 125));
+  }
+  if (method === 'via_username') {
+    return Math.max(1000, Math.round((standardPriceRp * 145) / 125));
+  }
+  return standardPriceRp;
+}
+
+export function calculateCustomRobuxPricing(rawRobuxAmount: number): {
+  robuxAmount: number;
+  basePrice: number;
+  silverPrice: number;
+  goldPrice: number;
+} {
+  const robuxAmount = Math.min(50000, Math.max(50, Math.round(rawRobuxAmount)));
+  const basePrice = robuxAmount * 125;
+  const silverPrice = Math.max(5000, Math.round((basePrice * 0.94) / 500) * 500);
+  const goldPrice = Math.max(5000, Math.round((basePrice * 0.9) / 500) * 500);
+
+  return { robuxAmount, basePrice, silverPrice, goldPrice };
+}
+
 export const DELIVERY_METHOD_META: Record<
   DeliveryMethodType,
   {
@@ -58,6 +91,7 @@ export const DELIVERY_METHOD_META: Record<
     label: string;
     shortLabel: string;
     speed: string;
+    priceTag: string;
     description: string;
     requiresGamepass: boolean;
   }
@@ -67,6 +101,7 @@ export const DELIVERY_METHOD_META: Record<
     label: 'Payout Komunitas (Group Payout)',
     shortLabel: 'Payout Komunitas',
     speed: 'Langsung Cair (Wajib Join Grup 14 Hari)',
+    priceTag: 'Rp 125 / R$',
     description:
       'Dikirim langsung dari stok Robux komunitas toko. Khusus metode ini, akun Roblox wajib sudah bergabung minimal 14 hari di grup The Party Never Ends Studios.',
     requiresGamepass: false,
@@ -76,17 +111,19 @@ export const DELIVERY_METHOD_META: Record<
     label: 'Gamepass (Include Pajak 30% Roblox)',
     shortLabel: 'Gamepass',
     speed: '5–7 Hari Pending Roblox',
+    priceTag: 'Rp 120 / R$',
     description:
-      'Buat Gamepass sesuai nominal yang dihitung otomatis (mengikuti potongan resmi 30% dari Roblox). Tidak perlu bergabung ke grup komunitas.',
+      'Harga paling hemat (Rp 120/R$) untuk pembeli yang siap menunggu pending 5–7 hari. Buat Gamepass sesuai nominal kotor yang diverifikasi otomatis ke API Roblox.',
     requiresGamepass: true,
   },
   via_username: {
     id: 'via_username',
     label: 'Via Username (Gift Resmi)',
     shortLabel: 'Via Username',
-    speed: 'Diproses Admin',
+    speed: 'Instan Diproses Admin',
+    priceTag: 'Rp 145 / R$',
     description:
-      'Cukup masukkan username Roblox tanpa kata sandi maupun cookie, dan tidak perlu bergabung ke grup komunitas.',
+      'Cukup masukkan username Roblox tanpa kata sandi, tanpa cookie, dan tanpa syarat bergabung ke grup 14 hari.',
     requiresGamepass: false,
   },
 };
@@ -175,6 +212,53 @@ export function validatePayoutCommunityEligibility(
   return { ok: true };
 }
 
+export async function verifyGamepassLive(
+  rawUrl: string,
+  netRobux: number
+): Promise<{ ok: boolean; error?: string; result?: GamepassCheckResult }> {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Masukkan tautan atau ID Gamepass Roblox Anda.' };
+  }
+
+  const idMatch = trimmed.match(/(?:game-pass\/|id=|^)(\d{4,14})(?:\/|$|\?)/i) ?? trimmed.match(/(\d{4,14})/);
+  if (!idMatch) {
+    return {
+      ok: false,
+      error:
+        'Format tautan tidak valid. Gunakan URL roblox.com/game-pass/ID atau masukkan angka ID Gamepass.',
+    };
+  }
+
+  try {
+    const res = await fetch('/api/roblox/gamepass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gamepassUrl: trimmed, netRobux }),
+    });
+
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      result?: GamepassCheckResult;
+    };
+
+    if (!res.ok || !data.ok || !data.result) {
+      return {
+        ok: false,
+        error: data.error ?? 'Gagal memverifikasi harga Gamepass ke server Roblox.',
+      };
+    }
+
+    return { ok: true, result: data.result };
+  } catch {
+    return {
+      ok: false,
+      error: 'Gagal terhubung ke server verifikasi Gamepass. Silakan coba lagi.',
+    };
+  }
+}
+
 export function verifyGamepassInput(
   rawUrl: string,
   netRobux: number
@@ -186,12 +270,12 @@ export function verifyGamepassInput(
     return { ok: false, error: 'Masukkan tautan atau ID Gamepass Roblox Anda.' };
   }
 
-  const idMatch = trimmed.match(/(\d{6,14})/);
+  const idMatch = trimmed.match(/(\d{4,14})/);
   if (!idMatch) {
     return {
       ok: false,
       error:
-        'Format tautan tidak valid. Gunakan URL roblox.com/game-pass/ID atau masukkan minimal 6 digit ID Gamepass.',
+        'Format tautan tidak valid. Gunakan URL roblox.com/game-pass/ID atau masukkan minimal 4 digit ID Gamepass.',
     };
   }
 
@@ -354,9 +438,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '100 Robux',
     robuxAmount: 100,
     category: 'Paket Hemat',
-    basePrice: 16500,
-    silverPrice: 15200,
-    goldPrice: 14500,
+    basePrice: 12500,
+    silverPrice: 11500,
+    goldPrice: 11000,
     imageUrl: ROBUX_ICON_URL,
     description: 'Paket pemula untuk aksesoris avatar, item katalog, dan gamepass ringan Roblox.',
     available: true,
@@ -366,9 +450,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '200 Robux',
     robuxAmount: 200,
     category: 'Paket Hemat',
-    basePrice: 32500,
-    silverPrice: 30200,
-    goldPrice: 28800,
+    basePrice: 25000,
+    silverPrice: 23500,
+    goldPrice: 22500,
     imageUrl: ROBUX_ICON_URL,
     description: 'Nominal praktis untuk kombinasi aksesoris avatar dan booster game favorit.',
     available: true,
@@ -378,9 +462,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '400 Robux',
     robuxAmount: 400,
     category: 'Paket Hemat',
-    basePrice: 64000,
-    silverPrice: 59500,
-    goldPrice: 57000,
+    basePrice: 50000,
+    silverPrice: 47000,
+    goldPrice: 45000,
     imageUrl: ROBUX_ICON_URL,
     description: 'Nominal favorit untuk pembelian emote, outfit bundle, atau private server bulanan.',
     available: true,
@@ -390,9 +474,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '800 Robux',
     robuxAmount: 800,
     category: 'Paket Populer',
-    basePrice: 126000,
-    silverPrice: 118000,
-    goldPrice: 113500,
+    basePrice: 100000,
+    silverPrice: 94000,
+    goldPrice: 90000,
     imageUrl: ROBUX_ICON_URL,
     description: 'Paling banyak dipilih pemain untuk gamepass fitur utama di game populer Roblox.',
     available: true,
@@ -402,9 +486,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '1.200 Robux',
     robuxAmount: 1200,
     category: 'Paket Populer',
-    basePrice: 186000,
-    silverPrice: 175000,
-    goldPrice: 168500,
+    basePrice: 150000,
+    silverPrice: 141000,
+    goldPrice: 135000,
     imageUrl: ROBUX_ICON_URL,
     description: 'Stok populer untuk pembelian bundle musiman, VIP pass, dan item roleplay.',
     available: true,
@@ -414,9 +498,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '1.700 Robux',
     robuxAmount: 1700,
     category: 'Paket Populer',
-    basePrice: 262000,
-    silverPrice: 247000,
-    goldPrice: 238000,
+    basePrice: 212500,
+    silverPrice: 200000,
+    goldPrice: 191000,
     imageUrl: ROBUX_ICON_URL,
     description: 'Paket menengah bernilai hemat untuk upgrade karakter dan koleksi limited items.',
     available: true,
@@ -426,9 +510,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '2.200 Robux',
     robuxAmount: 2200,
     category: 'Paket Populer',
-    basePrice: 336000,
-    silverPrice: 318000,
-    goldPrice: 306000,
+    basePrice: 275000,
+    silverPrice: 258500,
+    goldPrice: 247500,
     imageUrl: ROBUX_ICON_URL,
     description: 'Pilihan efisien bagi pemain aktif untuk membuka seluruh fitur premium gamepass.',
     available: true,
@@ -438,9 +522,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '4.500 Robux',
     robuxAmount: 4500,
     category: 'Paket Sultan',
-    basePrice: 675000,
-    silverPrice: 642000,
-    goldPrice: 618000,
+    basePrice: 562500,
+    silverPrice: 529000,
+    goldPrice: 506000,
     imageUrl: ROBUX_ICON_URL,
     description: 'Stok Robux besar dengan prioritas antrean pengiriman dan dukungan penuh komunitas.',
     available: true,
@@ -450,9 +534,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '10.000 Robux',
     robuxAmount: 10000,
     category: 'Paket Sultan',
-    basePrice: 1475000,
-    silverPrice: 1410000,
-    goldPrice: 1360000,
+    basePrice: 1250000,
+    silverPrice: 1175000,
+    goldPrice: 1125000,
     imageUrl: ROBUX_ICON_URL,
     description: 'Paket maksimal untuk kreator, kolektor UGC, dan pembelian item bernilai tinggi.',
     available: true,
@@ -462,9 +546,9 @@ export const INITIAL_ROBUX_PACKAGES: RobuxPackage[] = [
     name: '22.500 Robux',
     robuxAmount: 22500,
     category: 'Paket Sultan',
-    basePrice: 3290000,
-    silverPrice: 3150000,
-    goldPrice: 3040000,
+    basePrice: 2812500,
+    silverPrice: 2644000,
+    goldPrice: 2531000,
     imageUrl: ROBUX_ICON_URL,
     description: 'Paket grosir komunitas untuk kreator developer Roblox dan kolektor korporat.',
     available: true,

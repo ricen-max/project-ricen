@@ -68,6 +68,8 @@ export interface RobloxUsernameCheck {
 export interface GamepassCheckResult {
   gamepassUrl: string;
   gamepassId: string;
+  gamepassName?: string;
+  creatorName?: string;
   requiredGrossRobux: number;
   detectedPriceRobux: number;
   verified: boolean;
@@ -115,6 +117,9 @@ export interface RobuxOrder {
   paymentChannel: TripayChannel;
   tripayReference: string;
   tripayPayCode: string;
+  tripayQrUrl?: string;
+  tripayCheckoutUrl?: string;
+  buyerContact?: string;
   voucherCode?: string;
   discountAmount: number;
   subtotalPrice: number;

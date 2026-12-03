@@ -154,7 +154,8 @@ service cloud.firestore {
           'id', 'createdAt', 'updatedAt', 'createdAtLabel', 'expiresAt', 'userId', 'userName', 'userRole',
           'robloxUsername', 'robloxUserId', 'robloxDisplayName', 'packageId',
           'packageName', 'robuxAmount', 'deliveryMethod', 'gamepassCheck', 'paymentChannel',
-          'tripayReference', 'tripayPayCode', 'voucherCode', 'discountAmount', 'subtotalPrice',
+          'tripayReference', 'tripayPayCode', 'tripayQrUrl', 'tripayCheckoutUrl', 'buyerContact',
+          'voucherCode', 'discountAmount', 'subtotalPrice',
           'totalPaid', 'resellerCommission', 'status', 'deliveryQueueAttempts',
           'maxAttempts', 'sourceGroupId', 'deliveryNote', 'complaint'
         ]) &&
@@ -177,6 +178,9 @@ service cloud.firestore {
         data.paymentChannel in ['QRIS', 'BCA Virtual Account', 'BRI Virtual Account', 'Mandiri Virtual Account', 'Saldo Dompet'] &&
         data.tripayReference is string && data.tripayReference.size() <= 64 &&
         data.tripayPayCode is string && data.tripayPayCode.size() <= 64 &&
+        (!('tripayQrUrl' in data) || (data.tripayQrUrl is string && data.tripayQrUrl.size() <= 500)) &&
+        (!('tripayCheckoutUrl' in data) || (data.tripayCheckoutUrl is string && data.tripayCheckoutUrl.size() <= 500)) &&
+        (!('buyerContact' in data) || (data.buyerContact is string && data.buyerContact.size() <= 64)) &&
         (!('voucherCode' in data) || (data.voucherCode is string && data.voucherCode.size() <= 32)) &&
         data.discountAmount is number && data.discountAmount >= 0 &&
         data.subtotalPrice is number && data.subtotalPrice >= 0 &&
@@ -351,7 +355,10 @@ service cloud.firestore {
         (
           incoming().userId == request.auth.uid &&
           incoming().createdAt == request.time &&
-          exists(/databases/$(database)/documents/packages/$(incoming().packageId)) &&
+          (
+            (incoming().packageId == 'rbx-custom' && incoming().robuxAmount >= 50 && incoming().robuxAmount <= 50000 && incoming().subtotalPrice >= 5000) ||
+            exists(/databases/$(database)/documents/packages/$(incoming().packageId))
+          ) &&
           (
             (incoming().paymentChannel != 'Saldo Dompet' && incoming().status == 'pending') ||
             (

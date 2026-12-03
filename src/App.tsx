@@ -12,6 +12,7 @@ import {
 import {
   Timestamp,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
@@ -39,6 +40,8 @@ import {
   PRIMARY_ROBLOX_GROUP_ID,
   PRIMARY_ROBLOX_GROUP_NAME,
   ROBUX_ICON_URL,
+  calculateCustomRobuxPricing,
+  calculateDeliveryMethodPrice,
   formatRobux,
   formatRupiah,
   validatePayoutCommunityEligibility,
@@ -149,6 +152,9 @@ function mapOrderDoc(id: string, data: Record<string, unknown>): RobuxOrder & { 
     paymentChannel: (data.paymentChannel as TripayChannel) ?? 'QRIS',
     tripayReference: String(data.tripayReference ?? ''),
     tripayPayCode: String(data.tripayPayCode ?? ''),
+    tripayQrUrl: data.tripayQrUrl as string | undefined,
+    tripayCheckoutUrl: data.tripayCheckoutUrl as string | undefined,
+    buyerContact: data.buyerContact as string | undefined,
     voucherCode: data.voucherCode as string | undefined,
     discountAmount: Number(data.discountAmount ?? 0),
     subtotalPrice: Number(data.subtotalPrice ?? 0),
@@ -231,6 +237,7 @@ export default function App() {
 
   const [dbPackages, setDbPackages] = useState<RobuxPackage[]>([]);
   const [dbVouchers, setDbVouchers] = useState<VoucherCode[]>([]);
+  const [dbVouchersLoaded, setDbVouchersLoaded] = useState(false);
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [orders, setOrders] = useState<RobuxOrder[]>([]);
   const [mutations, setMutations] = useState<WalletMutation[]>([]);
@@ -249,10 +256,10 @@ export default function App() {
 
   const vouchers = useMemo(
     () =>
-      dbVouchers.length > 0
+      dbVouchersLoaded
         ? dbVouchers
         : INITIAL_VOUCHERS.filter((v) => v.active),
-    [dbVouchers]
+    [dbVouchers, dbVouchersLoaded]
   );
 
   const showToast = (msg: string) => {
@@ -307,6 +314,7 @@ export default function App() {
           id: d.id,
         }));
         setDbVouchers(list);
+        setDbVouchersLoaded(true);
       },
       (err) => {
         handleFirestoreError(err, OperationType.LIST, 'vouchers');
@@ -448,6 +456,25 @@ export default function App() {
               updatedAt: serverTimestamp(),
             });
           }
+
+          const rateConfigRef = doc(db, 'config', 'market_rate_125');
+          const rateConfigSnap = await getDoc(rateConfigRef);
+          if (!rateConfigSnap.exists()) {
+            const rateBatch = writeBatch(db);
+            for (const pkg of INITIAL_ROBUX_PACKAGES) {
+              rateBatch.set(
+                doc(db, 'packages', pkg.id),
+                stripUndefined({ ...pkg, updatedAt: serverTimestamp() }),
+                { merge: true }
+              );
+            }
+            rateBatch.set(rateConfigRef, {
+              seeded: true,
+              seededAt: serverTimestamp(),
+            });
+            await rateBatch.commit();
+            showToast('Tarif katalog diperbarui ke Rp 120 / Rp 125 / Rp 145 per Robux.');
+          }
           return;
         }
 
@@ -456,6 +483,10 @@ export default function App() {
         for (const pkg of INITIAL_ROBUX_PACKAGES) {
           batch.set(doc(db, 'packages', pkg.id), stripUndefined({ ...pkg, updatedAt: serverTimestamp() }));
         }
+        batch.set(doc(db, 'config', 'market_rate_125'), {
+          seeded: true,
+          seededAt: serverTimestamp(),
+        });
 
         for (const src of INITIAL_ROBUX_SOURCES) {
           batch.set(doc(db, 'robuxSources', src.id), stripUndefined({ ...src, updatedAt: serverTimestamp() }));
@@ -1163,13 +1194,41 @@ export default function App() {
     setActiveScreen(screen);
   };
 
+  const sendNotificationSafe = async (payload: {
+    event: 'order_created' | 'order_paid' | 'order_completed' | 'reseller_approved';
+    recipientEmail?: string;
+    recipientWhatsapp?: string;
+    recipientName: string;
+    orderId?: string;
+    packageName?: string;
+    robloxUsername?: string;
+    totalPaidLabel?: string;
+  }) => {
+    if (!firebaseUser) return;
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      await fetch('/api/notifications/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      // ignore non-blocking notification dispatch errors
+    }
+  };
+
   const handleCreateOrder = async (payload: {
     packageId: string;
+    customRobuxAmount?: number;
     robloxCheck: RobloxUsernameCheck;
     deliveryMethod: DeliveryMethodType;
     gamepassCheck?: GamepassCheckResult;
     voucherCode?: string;
     paymentChannel: TripayChannel;
+    buyerContact?: string;
   }): Promise<{ ok: boolean; error?: string; order?: RobuxOrder }> => {
     if (!firebaseUser || !currentUser) {
       return { ok: false, error: 'Silakan masuk ke akun terlebih dahulu untuk melanjutkan pesanan.' };
@@ -1182,9 +1241,31 @@ export default function App() {
       };
     }
 
-    const pkg = packages.find((p) => p.id === payload.packageId);
-    if (!pkg) {
-      return { ok: false, error: 'Paket nominal Robux tidak ditemukan.' };
+    let activePkg: {
+      id: string;
+      name: string;
+      robuxAmount: number;
+      basePrice: number;
+      silverPrice: number;
+      goldPrice: number;
+    };
+
+    if (payload.packageId === 'rbx-custom') {
+      const customPricing = calculateCustomRobuxPricing(payload.customRobuxAmount ?? 100);
+      activePkg = {
+        id: 'rbx-custom',
+        name: `${new Intl.NumberFormat('id-ID').format(customPricing.robuxAmount)} Robux (Custom)`,
+        robuxAmount: customPricing.robuxAmount,
+        basePrice: customPricing.basePrice,
+        silverPrice: customPricing.silverPrice,
+        goldPrice: customPricing.goldPrice,
+      };
+    } else {
+      const foundPkg = packages.find((p) => p.id === payload.packageId);
+      if (!foundPkg) {
+        return { ok: false, error: 'Paket nominal Robux tidak ditemukan.' };
+      }
+      activePkg = foundPkg;
     }
 
     if (payload.deliveryMethod === 'payout_komunitas') {
@@ -1199,13 +1280,23 @@ export default function App() {
       }
     }
 
+    if (payload.deliveryMethod === 'gamepass' && !payload.gamepassCheck?.verified) {
+      return {
+        ok: false,
+        error: 'Mohon verifikasi Gamepass Anda terlebih dahulu sebelum membuat pesanan.',
+      };
+    }
+
     const isReseller = currentUser.role === 'reseller' && currentUser.resellerStatus === 'approved';
     const level = currentUser.resellerLevel ?? 'Silver';
-    const subtotalPrice = isReseller
+    const tierBasePrice = isReseller
       ? level === 'Gold'
-        ? pkg.goldPrice
-        : pkg.silverPrice
-      : pkg.basePrice;
+        ? activePkg.goldPrice
+        : activePkg.silverPrice
+      : activePkg.basePrice;
+
+    const subtotalPrice = calculateDeliveryMethodPrice(tierBasePrice, payload.deliveryMethod);
+    const publicDeliveryPrice = calculateDeliveryMethodPrice(activePkg.basePrice, payload.deliveryMethod);
 
     let discountAmount = 0;
     let usedVoucher: VoucherCode | undefined;
@@ -1225,7 +1316,7 @@ export default function App() {
     }
 
     const totalPaid = Math.max(0, subtotalPrice - discountAmount);
-    const resellerCommission = isReseller ? Math.max(0, pkg.basePrice - subtotalPrice) : 0;
+    const resellerCommission = isReseller ? Math.max(0, publicDeliveryPrice - subtotalPrice) : 0;
 
     if (payload.paymentChannel === 'Saldo Dompet') {
       if (!isReseller) {
@@ -1265,7 +1356,7 @@ export default function App() {
             ? `Gamepass #${payload.gamepassCheck?.gamepassId ?? ''} masuk antrean pembelian.`
             : `Pesanan masuk antrean semi-otomatis untuk konfirmasi admin.`;
 
-    const payCode =
+    const fallbackPayCode =
       payload.paymentChannel === 'QRIS'
         ? `QRIS-TRIPAY-${orderNum}`
         : payload.paymentChannel === 'Saldo Dompet'
@@ -1275,6 +1366,65 @@ export default function App() {
             : payload.paymentChannel === 'Mandiri Virtual Account'
               ? `8902229384${orderNum}`
               : `8801029384${orderNum}`;
+
+    let tripayReference = isWallet ? `WALLET-${orderNum}` : `DEV-T291${orderNum}`;
+    let payCode = fallbackPayCode;
+    let tripayQrUrl: string | undefined;
+    let tripayCheckoutUrl: string | undefined;
+
+    const cleanBuyerContact = payload.buyerContact?.trim().slice(0, 64) || undefined;
+
+    if (!isWallet) {
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        const tripayRes = await fetch('/api/tripay/create', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            orderId,
+            channel: payload.paymentChannel,
+            amount: totalPaid,
+            customerName: currentUser.name,
+            customerEmail: currentUser.email,
+            customerPhone: cleanBuyerContact,
+            itemName: `${activePkg.name} (@${payload.robloxCheck.username})`,
+          }),
+        });
+        const tripayData = (await tripayRes.json()) as {
+          ok?: boolean;
+          mode?: 'live' | 'preview';
+          reference?: string;
+          payCode?: string;
+          qrUrl?: string;
+          checkoutUrl?: string;
+          error?: string;
+        };
+        if (tripayRes.ok && tripayData.ok && tripayData.reference) {
+          tripayReference = tripayData.reference.slice(0, 64);
+          payCode = (tripayData.payCode || fallbackPayCode).slice(0, 64);
+          tripayQrUrl = tripayData.qrUrl?.slice(0, 500);
+          tripayCheckoutUrl = tripayData.checkoutUrl?.slice(0, 500);
+        } else if (tripayData.mode === 'live' && tripayData.error) {
+          return { ok: false, error: tripayData.error };
+        }
+      } catch {
+        // fallback gracefully to preview payCode
+      }
+    }
+
+    // Strict 5-key projection to satisfy firestore.rules isValidGamepassCheck
+    const firestoreGamepassCheck = payload.gamepassCheck
+      ? {
+          gamepassUrl: payload.gamepassCheck.gamepassUrl.slice(0, 300),
+          gamepassId: payload.gamepassCheck.gamepassId.slice(0, 32),
+          requiredGrossRobux: payload.gamepassCheck.requiredGrossRobux,
+          detectedPriceRobux: payload.gamepassCheck.detectedPriceRobux,
+          verified: payload.gamepassCheck.verified,
+        }
+      : undefined;
 
     const createdAtLabel = formatNow();
     const expiresAt = formatExpiry();
@@ -1294,14 +1444,17 @@ export default function App() {
       robloxUsername: payload.robloxCheck.username,
       robloxUserId: payload.robloxCheck.robloxUserId,
       robloxDisplayName: payload.robloxCheck.displayName,
-      packageId: pkg.id,
-      packageName: pkg.name,
-      robuxAmount: pkg.robuxAmount,
+      packageId: activePkg.id,
+      packageName: activePkg.name,
+      robuxAmount: activePkg.robuxAmount,
       deliveryMethod: payload.deliveryMethod,
-      gamepassCheck: payload.gamepassCheck,
+      gamepassCheck: firestoreGamepassCheck,
       paymentChannel: payload.paymentChannel,
-      tripayReference: isWallet ? `WALLET-${orderNum}` : `DEV-T291${orderNum}`,
+      tripayReference,
       tripayPayCode: payCode,
+      tripayQrUrl,
+      tripayCheckoutUrl,
+      buyerContact: cleanBuyerContact,
       voucherCode: usedVoucher?.code,
       discountAmount,
       subtotalPrice,
@@ -1334,7 +1487,7 @@ export default function App() {
           createdAtLabel: createdAtLabel,
           userId: firebaseUser.uid,
           type: 'Order Saldo',
-          description: `Order ${orderId} · ${pkg.name} ke @${payload.robloxCheck.username}`,
+          description: `Order ${orderId} · ${activePkg.name} ke @${payload.robloxCheck.username}`,
           amount: -totalPaid,
           balanceAfter: afterOrderBalance,
           channel: 'Saldo Dompet',
@@ -1348,7 +1501,7 @@ export default function App() {
             createdAtLabel: createdAtLabel,
             userId: firebaseUser.uid,
             type: 'Komisi',
-            description: `Komisi level ${level} · ${orderId} (${pkg.name})`,
+            description: `Komisi level ${level} · ${orderId} (${activePkg.name})`,
             amount: resellerCommission,
             balanceAfter: afterCommissionBalance,
             channel: 'Sistem Komisi',
@@ -1365,7 +1518,7 @@ export default function App() {
 
       if (initialStatus === 'success' && currentUser.role === 'admin' && robuxSources[0]) {
         await updateDoc(doc(db, 'robuxSources', robuxSources[0].id), {
-          balanceRobux: Math.max(0, robuxSources[0].balanceRobux - pkg.robuxAmount),
+          balanceRobux: Math.max(0, robuxSources[0].balanceRobux - activePkg.robuxAmount),
           updatedAt: serverTimestamp(),
         });
       }
@@ -1379,11 +1532,22 @@ export default function App() {
         actor: currentUser.name,
         action: isWallet ? 'RESELLER_WALLET_ORDER' : 'TRIPAY_INVOICE_CREATED',
         target: orderId,
-        detail: `${pkg.name} ke @${payload.robloxCheck.username} via ${payload.deliveryMethod}.`,
+        detail: `${activePkg.name} ke @${payload.robloxCheck.username} via ${payload.deliveryMethod}.`,
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
     }
+
+    void sendNotificationSafe({
+      event: initialStatus === 'success' ? 'order_completed' : 'order_created',
+      recipientEmail: currentUser.email,
+      recipientWhatsapp: cleanBuyerContact,
+      recipientName: currentUser.name,
+      orderId,
+      packageName: activePkg.name,
+      robloxUsername: payload.robloxCheck.username,
+      totalPaidLabel: formatRupiah(totalPaid),
+    });
 
     const uiOrder: RobuxOrder = {
       id: orderId,
@@ -1395,14 +1559,17 @@ export default function App() {
       robloxUsername: payload.robloxCheck.username,
       robloxUserId: payload.robloxCheck.robloxUserId,
       robloxDisplayName: payload.robloxCheck.displayName,
-      packageId: pkg.id,
-      packageName: pkg.name,
-      robuxAmount: pkg.robuxAmount,
+      packageId: activePkg.id,
+      packageName: activePkg.name,
+      robuxAmount: activePkg.robuxAmount,
       deliveryMethod: payload.deliveryMethod,
       gamepassCheck: payload.gamepassCheck,
       paymentChannel: payload.paymentChannel,
-      tripayReference: isWallet ? `WALLET-${orderNum}` : `DEV-T291${orderNum}`,
+      tripayReference,
       tripayPayCode: payCode,
+      tripayQrUrl,
+      tripayCheckoutUrl,
+      buyerContact: cleanBuyerContact,
       voucherCode: usedVoucher?.code,
       discountAmount,
       subtotalPrice,
@@ -1461,6 +1628,19 @@ export default function App() {
         target: orderId,
         detail: `Pembayaran ${order.tripayReference} terkonfirmasi.`,
       });
+
+      const buyer = users.find((u) => u.id === order.userId);
+      void sendNotificationSafe({
+        event: autoSuccess ? 'order_completed' : 'order_paid',
+        recipientEmail: buyer?.email ?? currentUser?.email,
+        recipientWhatsapp: order.buyerContact,
+        recipientName: order.userName,
+        orderId: order.id,
+        packageName: order.packageName,
+        robloxUsername: order.robloxUsername,
+        totalPaidLabel: formatRupiah(order.totalPaid),
+      });
+
       showToast(`Pembayaran pesanan ${orderId} terkonfirmasi.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
@@ -1519,6 +1699,18 @@ export default function App() {
         target: orderId,
         detail: `Pengiriman ${order.packageName} ke @${order.robloxUsername} selesai.`,
       });
+      const buyer = users.find((u) => u.id === order.userId);
+      void sendNotificationSafe({
+        event: 'order_completed',
+        recipientEmail: buyer?.email,
+        recipientWhatsapp: order.buyerContact,
+        recipientName: order.userName,
+        orderId: order.id,
+        packageName: order.packageName,
+        robloxUsername: order.robloxUsername,
+        totalPaidLabel: formatRupiah(order.totalPaid),
+      });
+
       showToast(`Pesanan ${orderId} selesai dikirim.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
@@ -1797,6 +1989,38 @@ export default function App() {
     }
   };
 
+  const handleSyncMarketPrices = async () => {
+    if (!firebaseUser) return;
+    try {
+      const batch = writeBatch(db);
+      for (const pkg of INITIAL_ROBUX_PACKAGES) {
+        batch.set(
+          doc(db, 'packages', pkg.id),
+          {
+            ...pkg,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+      await batch.commit();
+      const auditId = `AUD-${Date.now()}`;
+      await setDoc(doc(db, 'auditLogs', auditId), {
+        id: auditId,
+        timestamp: serverTimestamp(),
+        timestampLabel: formatNow(),
+        actorId: firebaseUser.uid,
+        actor: currentUser?.name ?? 'Admin',
+        action: 'SYNC_MARKET_PRICES',
+        target: 'packages',
+        detail: `Sinkronisasi harga katalog ke tarif market real (${INITIAL_ROBUX_PACKAGES.length} paket).`,
+      });
+      showToast('Seluruh harga katalog disinkronkan dengan tarif market real.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'packages');
+    }
+  };
+
   const handleChangeResellerLevel = async (userId: string, level: ResellerLevel) => {
     if (!firebaseUser) return;
     try {
@@ -1845,6 +2069,12 @@ export default function App() {
         target: userId,
         detail: 'Pendaftaran Mitra Reseller disetujui dan diaktifkan.',
       });
+      void sendNotificationSafe({
+        event: 'reseller_approved',
+        recipientEmail: target.email,
+        recipientName: target.name,
+      });
+
       showToast('Pendaftaran Mitra Reseller disetujui.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${userId}`);
@@ -1924,11 +2154,21 @@ export default function App() {
     quotaRemaining: number;
   }) => {
     if (!firebaseUser) return;
+    const sanitizedCode = payload.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (sanitizedCode.length < 3 || sanitizedCode.length > 32) {
+      showToast('Kode voucher harus 3–32 karakter (huruf A-Z, angka, - atau _).');
+      return;
+    }
+
     const vchId = `VCH-${Date.now()}`;
     try {
       await setDoc(doc(db, 'vouchers', vchId), {
         id: vchId,
-        ...payload,
+        code: sanitizedCode,
+        discountType: payload.discountType,
+        discountValue: Math.max(0, payload.discountValue),
+        minOrderRp: Math.max(0, payload.minOrderRp),
+        quotaRemaining: Math.max(0, payload.quotaRemaining),
         active: true,
         updatedAt: serverTimestamp(),
       });
@@ -1940,12 +2180,81 @@ export default function App() {
         actorId: firebaseUser.uid,
         actor: currentUser?.name ?? 'Admin',
         action: 'VOUCHER_CREATED',
-        target: payload.code,
-        detail: `Voucher baru ${payload.code} (kuota ${payload.quotaRemaining}).`,
+        target: sanitizedCode,
+        detail: `Voucher baru ${sanitizedCode} (kuota ${payload.quotaRemaining}).`,
       });
-      showToast(`Voucher ${payload.code} berhasil dibuat.`);
+      showToast(`Voucher ${sanitizedCode} berhasil dibuat.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `vouchers/${vchId}`);
+    }
+  };
+
+  const handleUpdateVoucher = async (
+    voucherId: string,
+    payload: {
+      code: string;
+      discountType: 'nominal' | 'percent';
+      discountValue: number;
+      minOrderRp: number;
+      quotaRemaining: number;
+      active: boolean;
+    }
+  ) => {
+    if (!firebaseUser) return;
+    const sanitizedCode = payload.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (sanitizedCode.length < 3 || sanitizedCode.length > 32) {
+      showToast('Kode voucher harus 3–32 karakter (huruf A-Z, angka, - atau _).');
+      return;
+    }
+
+    try {
+      await updateDoc(doc(db, 'vouchers', voucherId), {
+        code: sanitizedCode,
+        discountType: payload.discountType,
+        discountValue: Math.max(0, payload.discountValue),
+        minOrderRp: Math.max(0, payload.minOrderRp),
+        quotaRemaining: Math.max(0, payload.quotaRemaining),
+        active: payload.active,
+        updatedAt: serverTimestamp(),
+      });
+      const auditId = `AUD-${Date.now()}`;
+      await setDoc(doc(db, 'auditLogs', auditId), {
+        id: auditId,
+        timestamp: serverTimestamp(),
+        timestampLabel: formatNow(),
+        actorId: firebaseUser.uid,
+        actor: currentUser?.name ?? 'Admin',
+        action: 'VOUCHER_UPDATED',
+        target: sanitizedCode,
+        detail: `Memperbarui voucher ${sanitizedCode} (kuota ${payload.quotaRemaining}, status ${
+          payload.active ? 'Aktif' : 'Nonaktif'
+        }).`,
+      });
+      showToast(`Voucher ${sanitizedCode} berhasil diperbarui.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `vouchers/${voucherId}`);
+    }
+  };
+
+  const handleDeleteVoucher = async (voucherId: string) => {
+    if (!firebaseUser) return;
+    const target = vouchers.find((v) => v.id === voucherId);
+    try {
+      await deleteDoc(doc(db, 'vouchers', voucherId));
+      const auditId = `AUD-${Date.now()}`;
+      await setDoc(doc(db, 'auditLogs', auditId), {
+        id: auditId,
+        timestamp: serverTimestamp(),
+        timestampLabel: formatNow(),
+        actorId: firebaseUser.uid,
+        actor: currentUser?.name ?? 'Admin',
+        action: 'VOUCHER_DELETED',
+        target: target?.code ?? voucherId,
+        detail: `Menghapus voucher ${target?.code ?? voucherId}.`,
+      });
+      showToast(`Voucher ${target?.code ?? ''} dihapus.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `vouchers/${voucherId}`);
     }
   };
 
@@ -2029,12 +2338,15 @@ export default function App() {
           onUpdatePackagePrices={(id, b, s, g) => void handleUpdatePackagePrices(id, b, s, g)}
           onTogglePackageAvailability={(id) => void handleTogglePackageAvailability(id)}
           onAddPackage={(p) => void handleAddPackage(p)}
+          onSyncMarketPrices={() => void handleSyncMarketPrices()}
           onChangeResellerLevel={(uid, lvl) => void handleChangeResellerLevel(uid, lvl)}
           onApproveReseller={(uid) => void handleApproveReseller(uid)}
           onRejectReseller={(uid) => void handleRejectReseller(uid)}
           onTopUpRobuxSource={(sid, amt) => void handleTopUpRobuxSource(sid, amt)}
           onToggleVoucher={(vid) => void handleToggleVoucher(vid)}
           onAddVoucher={(v) => void handleAddVoucher(v)}
+          onUpdateVoucher={(vid, v) => void handleUpdateVoucher(vid, v)}
+          onDeleteVoucher={(vid) => void handleDeleteVoucher(vid)}
           onNavigate={handleNavigate}
           onLogout={() => void handleLogout()}
         />
