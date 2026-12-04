@@ -1105,7 +1105,7 @@ export function DashboardAdminScreen({
                       <tr className="border-b border-light-outline-variant bg-light-surface-container-low text-label-md text-light-on-surface-variant">
                         <th className="py-3 px-4 font-label">Order &amp; Pembeli</th>
                         <th className="py-3 px-4 font-label">Target Roblox &amp; Metode</th>
-                        <th className="py-3 px-4 font-label">Tripay / Bayar</th>
+                        <th className="py-3 px-4 font-label">Midtrans / Bayar</th>
                         <th className="py-3 px-4 font-label text-right">Total</th>
                         <th className="py-3 px-4 font-label">Status &amp; Antrean</th>
                         <th className="py-3 px-4 font-label text-right">Tindakan Admin</th>

@@ -113,10 +113,10 @@ const VA_BANK_META: Record<
   'Mandiri Virtual Account': {
     bankCode: 'MANDIRI',
     bankName: 'Bank Mandiri',
-    prefix: '89022',
+    prefix: '70012',
     steps: [
-      'Buka aplikasi Livin’ by Mandiri lalu pilih menu Bayar.',
-      'Cari penyedia jasa Tripay / Ricen Pedia (kode 89022) dan tempel nomor VA.',
+      'Buka aplikasi Livin’ by Mandiri lalu pilih menu Bayar / Multi Payment.',
+      'Cari penyedia jasa Midtrans (kode 70012) dan masukkan Kode Bayar (Bill Key) di atas.',
       'Pastikan total tagihan sudah sesuai sebelum menekan Lanjut Bayar.',
       'Masukkan PIN Livin’ untuk memproses transaksi otomatis.',
     ],
@@ -159,7 +159,7 @@ export function PaymentInstructionPanel({
           {hasLiveQr ? (
             <img
               src={order.tripayQrUrl}
-              alt={`Kode QRIS Tripay untuk ${order.id}`}
+              alt={`Kode QRIS Midtrans untuk ${order.id}`}
               referrerPolicy="no-referrer"
               onError={() => setLiveQrFailed(true)}
               className="w-40 h-40 sm:w-48 sm:h-48 object-contain"
@@ -206,7 +206,7 @@ export function PaymentInstructionPanel({
             rel="noopener noreferrer"
             className="w-full py-2 px-3 min-h-9 rounded-md bg-light-surface-variant text-light-primary hover:bg-light-primary hover:text-light-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 transition-colors"
           >
-            <span>Buka Halaman Pembayaran Tripay</span>
+            <span>Buka Halaman Pembayaran Midtrans</span>
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               open_in_new
             </span>
@@ -273,7 +273,7 @@ export function PaymentInstructionPanel({
             rel="noopener noreferrer"
             className="w-full py-2 px-3 min-h-9 rounded-md bg-light-surface-variant text-light-primary hover:bg-light-primary hover:text-light-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 transition-colors"
           >
-            <span>Buka Halaman Pembayaran Tripay</span>
+            <span>Buka Halaman Pembayaran Midtrans</span>
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               open_in_new
             </span>

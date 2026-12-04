@@ -1345,9 +1345,9 @@ export default function App() {
     const deliveryNote = !isWallet
       ? payload.deliveryMethod === 'payout_komunitas'
         ? autoGroupEligible
-          ? `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Tripay (siap Payout Komunitas otomatis).`
-          : `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Tripay (verifikasi masa join grup 14 hari oleh admin).`
-        : `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Tripay.`
+          ? `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Midtrans (siap Payout Komunitas otomatis).`
+          : `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Midtrans (verifikasi masa join grup 14 hari oleh admin).`
+        : `Menunggu pembayaran ${payload.paymentChannel} melalui gateway Midtrans.`
       : autoGroupEligible
         ? `Payout Komunitas otomatis berhasil dikirim ke @${payload.robloxCheck.username}.`
         : payload.deliveryMethod === 'payout_komunitas'
@@ -1358,16 +1358,16 @@ export default function App() {
 
     const fallbackPayCode =
       payload.paymentChannel === 'QRIS'
-        ? `QRIS-TRIPAY-${orderNum}`
+        ? `QRIS-MIDTRANS-${orderNum}`
         : payload.paymentChannel === 'Saldo Dompet'
           ? 'Potong Saldo Dompet'
           : payload.paymentChannel === 'BRI Virtual Account'
             ? `8881029384${orderNum}`
             : payload.paymentChannel === 'Mandiri Virtual Account'
-              ? `8902229384${orderNum}`
+              ? `70012 / 89022${orderNum}`
               : `8801029384${orderNum}`;
 
-    let tripayReference = isWallet ? `WALLET-${orderNum}` : `DEV-T291${orderNum}`;
+    let tripayReference = isWallet ? `WALLET-${orderNum}` : `DEV-MID${orderNum}`;
     let payCode = fallbackPayCode;
     let tripayQrUrl: string | undefined;
     let tripayCheckoutUrl: string | undefined;
@@ -1377,7 +1377,7 @@ export default function App() {
     if (!isWallet) {
       try {
         const idToken = await firebaseUser.getIdToken();
-        const tripayRes = await fetch('/api/tripay/create', {
+        const midtransRes = await fetch('/api/midtrans/create', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1393,7 +1393,7 @@ export default function App() {
             itemName: `${activePkg.name} (@${payload.robloxCheck.username})`,
           }),
         });
-        const tripayData = (await tripayRes.json()) as {
+        const midtransData = (await midtransRes.json()) as {
           ok?: boolean;
           mode?: 'live' | 'preview';
           reference?: string;
@@ -1402,13 +1402,13 @@ export default function App() {
           checkoutUrl?: string;
           error?: string;
         };
-        if (tripayRes.ok && tripayData.ok && tripayData.reference) {
-          tripayReference = tripayData.reference.slice(0, 64);
-          payCode = (tripayData.payCode || fallbackPayCode).slice(0, 64);
-          tripayQrUrl = tripayData.qrUrl?.slice(0, 500);
-          tripayCheckoutUrl = tripayData.checkoutUrl?.slice(0, 500);
-        } else if (tripayData.mode === 'live' && tripayData.error) {
-          return { ok: false, error: tripayData.error };
+        if (midtransRes.ok && midtransData.ok && midtransData.reference) {
+          tripayReference = midtransData.reference.slice(0, 64);
+          payCode = (midtransData.payCode || fallbackPayCode).slice(0, 64);
+          tripayQrUrl = midtransData.qrUrl?.slice(0, 500);
+          tripayCheckoutUrl = midtransData.checkoutUrl?.slice(0, 500);
+        } else if (midtransData.mode === 'live' && midtransData.error) {
+          return { ok: false, error: midtransData.error };
         }
       } catch {
         // fallback gracefully to preview payCode
@@ -1530,7 +1530,7 @@ export default function App() {
         timestampLabel: createdAtLabel,
         actorId: firebaseUser.uid,
         actor: currentUser.name,
-        action: isWallet ? 'RESELLER_WALLET_ORDER' : 'TRIPAY_INVOICE_CREATED',
+        action: isWallet ? 'RESELLER_WALLET_ORDER' : 'MIDTRANS_INVOICE_CREATED',
         target: orderId,
         detail: `${activePkg.name} ke @${payload.robloxCheck.username} via ${payload.deliveryMethod}.`,
       });
@@ -1586,9 +1586,58 @@ export default function App() {
     return { ok: true, order: uiOrder };
   };
 
-  const handleSimulateTripayWebhook = async (orderId: string) => {
+  const handleSimulateTripayWebhook = async (
+    orderId: string,
+    options?: { silent?: boolean; forceAdminOverride?: boolean }
+  ) => {
     const order = orders.find((o) => o.id === orderId);
     if (!order || order.status !== 'pending' || !firebaseUser) return;
+
+    const isLiveMidtransOrder = !order.tripayReference.startsWith('DEV-');
+    if (isLiveMidtransOrder && !options?.forceAdminOverride) {
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        const statusRes = await fetch('/api/midtrans/status', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ orderId }),
+        });
+        const statusData = (await statusRes.json()) as {
+          ok?: boolean;
+          mode?: 'live' | 'preview';
+          paid?: boolean;
+          failed?: boolean;
+          transactionStatus?: string;
+          error?: string;
+        };
+
+        if (!statusRes.ok || !statusData.ok) {
+          if (!options?.silent) {
+            showToast(statusData.error ?? 'Gagal memeriksa status pembayaran Midtrans.');
+          }
+          return;
+        }
+
+        if (statusData.mode === 'live' && !statusData.paid) {
+          if (!options?.silent) {
+            showToast(
+              statusData.failed
+                ? `Transaksi Midtrans berstatus ${statusData.transactionStatus ?? 'dibatalkan'}.`
+                : 'Pembayaran belum diterima oleh Midtrans. Selesaikan pembayaran terlebih dahulu.'
+            );
+          }
+          return;
+        }
+      } catch {
+        if (!options?.silent) {
+          showToast('Tidak dapat menghubungi server untuk mengecek status Midtrans.');
+        }
+        return;
+      }
+    }
 
     const autoSuccess =
       order.deliveryMethod === 'payout_komunitas' &&
@@ -1604,8 +1653,8 @@ export default function App() {
             ? robuxSources[0]?.groupId ?? PRIMARY_ROBLOX_GROUP_ID
             : order.sourceGroupId,
           deliveryNote: autoSuccess
-            ? `Pembayaran terkonfirmasi -> Payout Komunitas ${formatRobux(order.robuxAmount)} terkirim otomatis.`
-            : `Pembayaran terkonfirmasi -> Pesanan masuk antrean pengiriman.`,
+            ? `Pembayaran Midtrans terkonfirmasi -> Payout Komunitas ${formatRobux(order.robuxAmount)} terkirim otomatis.`
+            : `Pembayaran Midtrans terkonfirmasi -> Pesanan masuk antrean pengiriman.`,
           updatedAt: serverTimestamp(),
         })
       );
@@ -1623,7 +1672,7 @@ export default function App() {
         timestamp: serverTimestamp(),
         timestampLabel: formatNow(),
         actorId: firebaseUser.uid,
-        actor: 'Pembayaran Tripay',
+        actor: 'Pembayaran Midtrans',
         action: autoSuccess ? 'WEBHOOK_PAID_AND_SENT' : 'WEBHOOK_PAID_QUEUED',
         target: orderId,
         detail: `Pembayaran ${order.tripayReference} terkonfirmasi.`,
@@ -2297,7 +2346,7 @@ export default function App() {
           onQuickPasswordReset={handlePasswordReset}
           onResendVerification={handleResendVerification}
           onCheckVerification={handleCheckVerification}
-          onSimulateTripayWebhook={(id) => void handleSimulateTripayWebhook(id)}
+          onSimulateTripayWebhook={(id, opts) => handleSimulateTripayWebhook(id, opts)}
           onSubmitComplaint={(id, reason) => void handleSubmitComplaint(id, reason)}
           onNavigate={handleNavigate}
           onLogout={() => void handleLogout()}
@@ -2330,7 +2379,7 @@ export default function App() {
           auditLogs={auditLogs}
           isDark={isDark}
           onToggleDarkMode={handleToggleDarkMode}
-          onSimulateWebhook={(id) => void handleSimulateTripayWebhook(id)}
+          onSimulateWebhook={(id) => void handleSimulateTripayWebhook(id, { forceAdminOverride: true })}
           onCompleteDelivery={(id) => void handleCompleteDelivery(id)}
           onRetryDelivery={(id) => void handleRetryDelivery(id)}
           onRefundOrder={(id) => void handleRefundOrder(id)}

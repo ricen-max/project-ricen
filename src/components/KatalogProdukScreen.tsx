@@ -68,7 +68,7 @@ interface KatalogProdukScreenProps {
   onQuickPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
   onResendVerification: () => Promise<{ ok: boolean; error?: string }>;
   onCheckVerification: () => Promise<{ ok: boolean; verified: boolean; error?: string }>;
-  onSimulateTripayWebhook: (orderId: string) => void;
+  onSimulateTripayWebhook: (orderId: string, options?: { silent?: boolean }) => Promise<void> | void;
   onSubmitComplaint: (orderId: string, reason: string) => void;
   onNavigate: (
     screen: ActiveScreen,
@@ -203,6 +203,7 @@ export function KatalogProdukScreen({
   const [orderSearch, setOrderSearch] = useState('');
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [complaintText, setComplaintText] = useState('');
+  const [checkingPayment, setCheckingPayment] = useState(false);
 
   useEffect(() => {
     setActiveTab('katalog');
@@ -262,6 +263,22 @@ export function KatalogProdukScreen({
     () => orders.find((o) => o.id === activeInvoiceId) ?? null,
     [orders, activeInvoiceId]
   );
+
+  useEffect(() => {
+    if (
+      activeTab !== 'cek-pesanan' ||
+      !activeInvoice ||
+      activeInvoice.status !== 'pending' ||
+      activeInvoice.tripayReference.startsWith('DEV-')
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void onSimulateTripayWebhook(activeInvoice.id, { silent: true });
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [activeTab, activeInvoice, onSimulateTripayWebhook]);
 
   const visibleChannels = useMemo(
     () => TRIPAY_CHANNELS.filter((ch) => ch.id !== 'Saldo Dompet' || isApprovedReseller),
@@ -1881,16 +1898,43 @@ export function KatalogProdukScreen({
 
                     {activeInvoice.status === 'pending' && (
                       <div className="pt-1 flex flex-col gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onSimulateTripayWebhook(activeInvoice.id)}
-                          className="w-full py-2.5 px-4 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md cursor-pointer transition-colors"
-                        >
-                          Konfirmasi Pembayaran (Simulasi)
-                        </button>
-                        <p className="text-label-sm text-light-on-surface-variant text-center">
-                          Mengubah status pesanan dari menunggu bayar menjadi sedang diproses / selesai.
-                        </p>
+                        {activeInvoice.tripayReference.startsWith('DEV-') ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void onSimulateTripayWebhook(activeInvoice.id)}
+                              className="w-full py-2.5 px-4 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md cursor-pointer transition-colors"
+                            >
+                              Konfirmasi Pembayaran (Simulasi)
+                            </button>
+                            <p className="text-label-sm text-light-on-surface-variant text-center">
+                              Mode pratinjau aktif — mengubah status pesanan ke diproses / selesai.
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={checkingPayment}
+                              onClick={async () => {
+                                setCheckingPayment(true);
+                                try {
+                                  await onSimulateTripayWebhook(activeInvoice.id);
+                                } finally {
+                                  setCheckingPayment(false);
+                                }
+                              }}
+                              className="w-full py-2.5 px-4 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 font-label text-label-md cursor-pointer transition-colors"
+                            >
+                              {checkingPayment
+                                ? 'Memeriksa Status Midtrans...'
+                                : 'Cek Status Pembayaran Midtrans'}
+                            </button>
+                            <p className="text-label-sm text-light-on-surface-variant text-center">
+                              Status pembayaran diperiksa otomatis ke server Midtrans setelah Anda membayar.
+                            </p>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
