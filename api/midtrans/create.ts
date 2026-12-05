@@ -1,13 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { verifyFirebaseBearerToken } from '../../lib/firebaseAuthVerify.ts';
 import { createMidtransTransaction } from '../../lib/midtrans.ts';
-import type { TripayChannel } from '../../src/types/ricen.ts';
+import type { PaymentChannel } from '../../src/types/ricen.ts';
 
 interface VercelLikeRequest extends IncomingMessage {
   body?: unknown;
 }
 
-const VALID_CHANNELS: TripayChannel[] = [
+const VALID_CHANNELS: PaymentChannel[] = [
   'QRIS',
   'BCA Virtual Account',
   'BRI Virtual Account',
@@ -70,7 +70,7 @@ export default async function handler(req: VercelLikeRequest, res: ServerRespons
   }
 
   const orderId = typeof body.orderId === 'string' ? body.orderId.trim() : '';
-  const channel = body.channel as TripayChannel;
+  const channel = body.channel as PaymentChannel;
   const amount = Number(body.amount);
   const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : 'Pelanggan';
   const customerEmail = authCheck.user.email || (typeof body.customerEmail === 'string' ? body.customerEmail.trim() : '');

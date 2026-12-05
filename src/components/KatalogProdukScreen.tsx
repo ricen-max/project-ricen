@@ -28,7 +28,7 @@ import type {
   RobuxOrder,
   RobuxPackage,
   RobuxTierCategory,
-  TripayChannel,
+  PaymentChannel,
   UserAccount,
   VoucherCode,
 } from '../types/ricen';
@@ -51,7 +51,7 @@ interface KatalogProdukScreenProps {
     deliveryMethod: DeliveryMethodType;
     gamepassCheck?: GamepassCheckResult;
     voucherCode?: string;
-    paymentChannel: TripayChannel;
+    paymentChannel: PaymentChannel;
     buyerContact?: string;
   }) => Promise<{ ok: boolean; error?: string; order?: RobuxOrder }>;
   onQuickGoogleSignIn: () => Promise<{ ok: boolean; error?: string; pendingApproval?: boolean }>;
@@ -68,7 +68,7 @@ interface KatalogProdukScreenProps {
   onQuickPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
   onResendVerification: () => Promise<{ ok: boolean; error?: string }>;
   onCheckVerification: () => Promise<{ ok: boolean; verified: boolean; error?: string }>;
-  onSimulateTripayWebhook: (orderId: string, options?: { silent?: boolean }) => Promise<void> | void;
+  onSimulateMidtransWebhook: (orderId: string, options?: { silent?: boolean }) => Promise<void> | void;
   onSubmitComplaint: (orderId: string, reason: string) => void;
   onNavigate: (
     screen: ActiveScreen,
@@ -81,7 +81,7 @@ type KatalogTab = 'katalog' | 'metode-kirim' | 'cek-pesanan';
 
 const PROMO_STICKERS = [BLOXY_COLA_URL, EPIC_FACE_URL, NOOB_DAB_URL] as const;
 
-const TRIPAY_CHANNELS: { id: TripayChannel; label: string; hint: string }[] = [
+const MIDTRANS_CHANNELS: { id: PaymentChannel; label: string; hint: string }[] = [
   { id: 'QRIS', label: 'QRIS (Semua E-Wallet & Bank)', hint: 'Scan instan via DANA, OVO, GoPay, QRIS bank' },
   { id: 'BCA Virtual Account', label: 'BCA Virtual Account', hint: 'Transfer otomatis via m-BCA / KlikBCA' },
   { id: 'BRI Virtual Account', label: 'BRI Virtual Account', hint: 'Transfer virtual account BRIVA' },
@@ -121,7 +121,7 @@ export function KatalogProdukScreen({
   onQuickPasswordReset,
   onResendVerification,
   onCheckVerification,
-  onSimulateTripayWebhook,
+  onSimulateMidtransWebhook,
   onSubmitComplaint,
   onNavigate,
   onLogout,
@@ -183,7 +183,7 @@ export function KatalogProdukScreen({
   const [buyerWhatsapp, setBuyerWhatsapp] = useState('');
   const isApprovedReseller =
     currentUser?.role === 'reseller' && currentUser?.resellerStatus === 'approved';
-  const [paymentChannel, setPaymentChannel] = useState<TripayChannel>('QRIS');
+  const [paymentChannel, setPaymentChannel] = useState<PaymentChannel>('QRIS');
   const [orderError, setOrderError] = useState<string | null>(null);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
 
@@ -254,7 +254,7 @@ export function KatalogProdukScreen({
       return (
         o.id.toLowerCase().includes(q) ||
         o.robloxUsername.toLowerCase().includes(q) ||
-        o.tripayReference.toLowerCase().includes(q)
+        o.midtransReference.toLowerCase().includes(q)
       );
     });
   }, [orders, orderSearch]);
@@ -269,19 +269,19 @@ export function KatalogProdukScreen({
       activeTab !== 'cek-pesanan' ||
       !activeInvoice ||
       activeInvoice.status !== 'pending' ||
-      activeInvoice.tripayReference.startsWith('DEV-')
+      activeInvoice.midtransReference.startsWith('DEV-')
     ) {
       return;
     }
 
     const timer = window.setInterval(() => {
-      void onSimulateTripayWebhook(activeInvoice.id, { silent: true });
+      void onSimulateMidtransWebhook(activeInvoice.id, { silent: true });
     }, 8000);
     return () => window.clearInterval(timer);
-  }, [activeTab, activeInvoice, onSimulateTripayWebhook]);
+  }, [activeTab, activeInvoice, onSimulateMidtransWebhook]);
 
   const visibleChannels = useMemo(
-    () => TRIPAY_CHANNELS.filter((ch) => ch.id !== 'Saldo Dompet' || isApprovedReseller),
+    () => MIDTRANS_CHANNELS.filter((ch) => ch.id !== 'Saldo Dompet' || isApprovedReseller),
     [isApprovedReseller]
   );
 
@@ -1764,7 +1764,7 @@ export function KatalogProdukScreen({
                         Invoice {activeInvoice.id}
                       </h1>
                       <p className="font-body text-label-md sm:text-body-md text-light-on-surface-variant break-words mt-0.5">
-                        Ref <span className="font-mono">{activeInvoice.tripayReference}</span> · {activeInvoice.createdAt}
+                        Ref <span className="font-mono">{activeInvoice.midtransReference}</span> · {activeInvoice.createdAt}
                       </p>
                     </div>
 
@@ -1898,11 +1898,11 @@ export function KatalogProdukScreen({
 
                     {activeInvoice.status === 'pending' && (
                       <div className="pt-1 flex flex-col gap-1.5">
-                        {activeInvoice.tripayReference.startsWith('DEV-') ? (
+                        {activeInvoice.midtransReference.startsWith('DEV-') ? (
                           <>
                             <button
                               type="button"
-                              onClick={() => void onSimulateTripayWebhook(activeInvoice.id)}
+                              onClick={() => void onSimulateMidtransWebhook(activeInvoice.id)}
                               className="w-full py-2.5 px-4 min-h-10 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-md cursor-pointer transition-colors"
                             >
                               Konfirmasi Pembayaran (Simulasi)
@@ -1919,7 +1919,7 @@ export function KatalogProdukScreen({
                               onClick={async () => {
                                 setCheckingPayment(true);
                                 try {
-                                  await onSimulateTripayWebhook(activeInvoice.id);
+                                  await onSimulateMidtransWebhook(activeInvoice.id);
                                 } finally {
                                   setCheckingPayment(false);
                                 }

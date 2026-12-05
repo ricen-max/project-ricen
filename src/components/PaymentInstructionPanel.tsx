@@ -132,13 +132,13 @@ export function PaymentInstructionPanel({
 
   const qrPayload = useMemo(
     () =>
-      `00020101021226590014ID.CO.TRIPAY.WWW0118936009140000884910215${order.tripayReference}0303UMI51440014ID.CO.QRIS.WWW0215ID10268849102930303UMI520458165303360540${order.totalPaid}5802ID5911RICEN PEDIA6007JAKARTA61051219062180114${order.id}6304A8F2`,
-    [order.id, order.totalPaid, order.tripayReference]
+      `00020101021226590014ID.CO.MIDTRANS.WWW0118936009140000884910215${order.midtransReference}0303UMI51440014ID.CO.QRIS.WWW0215ID10268849102930303UMI520458165303360540${order.totalPaid}5802ID5911RICEN PEDIA6007JAKARTA61051219062180114${order.id}6304A8F2`,
+    [order.id, order.totalPaid, order.midtransReference]
   );
 
   const qrGrid = useMemo(() => buildQrGrid(qrPayload), [qrPayload]);
-  const hasLiveQr = isSafeHttpsUrl(order.tripayQrUrl) && !liveQrFailed;
-  const hasCheckoutUrl = isSafeHttpsUrl(order.tripayCheckoutUrl);
+  const hasLiveQr = isSafeHttpsUrl(order.midtransQrUrl) && !liveQrFailed;
+  const hasCheckoutUrl = isSafeHttpsUrl(order.midtransCheckoutUrl);
 
   if (order.paymentChannel === 'QRIS') {
     return (
@@ -158,7 +158,7 @@ export function PaymentInstructionPanel({
           </p>
           {hasLiveQr ? (
             <img
-              src={order.tripayQrUrl}
+              src={order.midtransQrUrl}
               alt={`Kode QRIS Midtrans untuk ${order.id}`}
               referrerPolicy="no-referrer"
               onError={() => setLiveQrFailed(true)}
@@ -188,20 +188,20 @@ export function PaymentInstructionPanel({
 
         <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-md bg-light-surface-container-lowest text-label-sm sm:text-label-md">
           <span className="font-mono text-light-on-surface break-all">
-            Ref: {order.tripayPayCode}
+            Ref: {order.midtransPayCode}
           </span>
           <button
             type="button"
-            onClick={() => onCopy(order.tripayPayCode)}
+            onClick={() => onCopy(order.midtransPayCode)}
             className="font-label text-light-primary hover:underline shrink-0 cursor-pointer"
           >
-            {copiedText === order.tripayPayCode ? 'Tersalin' : 'Salin Ref'}
+            {copiedText === order.midtransPayCode ? 'Tersalin' : 'Salin Ref'}
           </button>
         </div>
 
         {hasCheckoutUrl && (
           <a
-            href={order.tripayCheckoutUrl}
+            href={order.midtransCheckoutUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full py-2 px-3 min-h-9 rounded-md bg-light-surface-variant text-light-primary hover:bg-light-primary hover:text-light-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 transition-colors"
@@ -254,21 +254,21 @@ export function PaymentInstructionPanel({
               Nomor Virtual Account (Kode {bankMeta.prefix})
             </span>
             <span className="font-mono text-title-md sm:text-title-lg font-bold text-light-primary tracking-wide break-all">
-              {order.tripayPayCode}
+              {order.midtransPayCode}
             </span>
           </div>
           <button
             type="button"
-            onClick={() => onCopy(order.tripayPayCode)}
+            onClick={() => onCopy(order.midtransPayCode)}
             className="px-3 py-1.5 min-h-9 rounded-md bg-light-surface-variant text-light-primary hover:bg-light-primary hover:text-light-on-primary font-label text-label-md shrink-0 cursor-pointer self-start sm:self-center transition-colors"
           >
-            {copiedText === order.tripayPayCode ? 'Tersalin' : 'Salin VA'}
+            {copiedText === order.midtransPayCode ? 'Tersalin' : 'Salin VA'}
           </button>
         </div>
 
         {hasCheckoutUrl && (
           <a
-            href={order.tripayCheckoutUrl}
+            href={order.midtransCheckoutUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full py-2 px-3 min-h-9 rounded-md bg-light-surface-variant text-light-primary hover:bg-light-primary hover:text-light-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 transition-colors"

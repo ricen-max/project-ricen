@@ -8,7 +8,7 @@ export type RobuxTierCategory = 'Paket Hemat' | 'Paket Populer' | 'Paket Sultan'
 
 export type DeliveryMethodType = 'payout_komunitas' | 'gamepass' | 'via_username';
 
-export type TripayChannel =
+export type PaymentChannel =
   | 'QRIS'
   | 'BCA Virtual Account'
   | 'BRI Virtual Account'
@@ -114,11 +114,11 @@ export interface RobuxOrder {
   robuxAmount: number;
   deliveryMethod: DeliveryMethodType;
   gamepassCheck?: GamepassCheckResult;
-  paymentChannel: TripayChannel;
-  tripayReference: string;
-  tripayPayCode: string;
-  tripayQrUrl?: string;
-  tripayCheckoutUrl?: string;
+  paymentChannel: PaymentChannel;
+  midtransReference: string;
+  midtransPayCode: string;
+  midtransQrUrl?: string;
+  midtransCheckoutUrl?: string;
   buyerContact?: string;
   voucherCode?: string;
   discountAmount: number;

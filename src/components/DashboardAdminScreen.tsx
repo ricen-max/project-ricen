@@ -1138,7 +1138,7 @@ export function DashboardAdminScreen({
                           </td>
                           <td className="py-3 px-4 text-light-on-surface-variant whitespace-nowrap">
                             <div>{o.paymentChannel}</div>
-                            <div className="font-mono text-label-sm">{o.tripayReference}</div>
+                            <div className="font-mono text-label-sm">{o.midtransReference}</div>
                           </td>
                           <td className="py-3 px-4 text-right font-mono text-mono-md tabular-nums whitespace-nowrap">
                             {formatRupiah(o.totalPaid)}

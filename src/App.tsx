@@ -68,7 +68,7 @@ import type {
   RobuxPackage,
   RobuxSource,
   RobuxTierCategory,
-  TripayChannel,
+  PaymentChannel,
   UserAccount,
   UserRole,
   VoucherCode,
@@ -149,11 +149,11 @@ function mapOrderDoc(id: string, data: Record<string, unknown>): RobuxOrder & { 
     robuxAmount: Number(data.robuxAmount ?? 0),
     deliveryMethod: (data.deliveryMethod as DeliveryMethodType) ?? 'payout_komunitas',
     gamepassCheck: data.gamepassCheck as GamepassCheckResult | undefined,
-    paymentChannel: (data.paymentChannel as TripayChannel) ?? 'QRIS',
-    tripayReference: String(data.tripayReference ?? ''),
-    tripayPayCode: String(data.tripayPayCode ?? ''),
-    tripayQrUrl: data.tripayQrUrl as string | undefined,
-    tripayCheckoutUrl: data.tripayCheckoutUrl as string | undefined,
+    paymentChannel: (data.paymentChannel as PaymentChannel) ?? 'QRIS',
+    midtransReference: String(data.midtransReference ?? ''),
+    midtransPayCode: String(data.midtransPayCode ?? ''),
+    midtransQrUrl: data.midtransQrUrl as string | undefined,
+    midtransCheckoutUrl: data.midtransCheckoutUrl as string | undefined,
     buyerContact: data.buyerContact as string | undefined,
     voucherCode: data.voucherCode as string | undefined,
     discountAmount: Number(data.discountAmount ?? 0),
@@ -1227,7 +1227,7 @@ export default function App() {
     deliveryMethod: DeliveryMethodType;
     gamepassCheck?: GamepassCheckResult;
     voucherCode?: string;
-    paymentChannel: TripayChannel;
+    paymentChannel: PaymentChannel;
     buyerContact?: string;
   }): Promise<{ ok: boolean; error?: string; order?: RobuxOrder }> => {
     if (!firebaseUser || !currentUser) {
@@ -1367,10 +1367,10 @@ export default function App() {
               ? `70012 / 89022${orderNum}`
               : `8801029384${orderNum}`;
 
-    let tripayReference = isWallet ? `WALLET-${orderNum}` : `DEV-MID${orderNum}`;
+    let midtransReference = isWallet ? `WALLET-${orderNum}` : `DEV-MID${orderNum}`;
     let payCode = fallbackPayCode;
-    let tripayQrUrl: string | undefined;
-    let tripayCheckoutUrl: string | undefined;
+    let midtransQrUrl: string | undefined;
+    let midtransCheckoutUrl: string | undefined;
 
     const cleanBuyerContact = payload.buyerContact?.trim().slice(0, 64) || undefined;
 
@@ -1403,10 +1403,10 @@ export default function App() {
           error?: string;
         };
         if (midtransRes.ok && midtransData.ok && midtransData.reference) {
-          tripayReference = midtransData.reference.slice(0, 64);
+          midtransReference = midtransData.reference.slice(0, 64);
           payCode = (midtransData.payCode || fallbackPayCode).slice(0, 64);
-          tripayQrUrl = midtransData.qrUrl?.slice(0, 500);
-          tripayCheckoutUrl = midtransData.checkoutUrl?.slice(0, 500);
+          midtransQrUrl = midtransData.qrUrl?.slice(0, 500);
+          midtransCheckoutUrl = midtransData.checkoutUrl?.slice(0, 500);
         } else if (midtransData.mode === 'live' && midtransData.error) {
           return { ok: false, error: midtransData.error };
         }
@@ -1450,10 +1450,10 @@ export default function App() {
       deliveryMethod: payload.deliveryMethod,
       gamepassCheck: firestoreGamepassCheck,
       paymentChannel: payload.paymentChannel,
-      tripayReference,
-      tripayPayCode: payCode,
-      tripayQrUrl,
-      tripayCheckoutUrl,
+      midtransReference,
+      midtransPayCode: payCode,
+      midtransQrUrl,
+      midtransCheckoutUrl,
       buyerContact: cleanBuyerContact,
       voucherCode: usedVoucher?.code,
       discountAmount,
@@ -1565,10 +1565,10 @@ export default function App() {
       deliveryMethod: payload.deliveryMethod,
       gamepassCheck: payload.gamepassCheck,
       paymentChannel: payload.paymentChannel,
-      tripayReference,
-      tripayPayCode: payCode,
-      tripayQrUrl,
-      tripayCheckoutUrl,
+      midtransReference,
+      midtransPayCode: payCode,
+      midtransQrUrl,
+      midtransCheckoutUrl,
       buyerContact: cleanBuyerContact,
       voucherCode: usedVoucher?.code,
       discountAmount,
@@ -1586,14 +1586,14 @@ export default function App() {
     return { ok: true, order: uiOrder };
   };
 
-  const handleSimulateTripayWebhook = async (
+  const handleSimulateMidtransWebhook = async (
     orderId: string,
     options?: { silent?: boolean; forceAdminOverride?: boolean }
   ) => {
     const order = orders.find((o) => o.id === orderId);
     if (!order || order.status !== 'pending' || !firebaseUser) return;
 
-    const isLiveMidtransOrder = !order.tripayReference.startsWith('DEV-');
+    const isLiveMidtransOrder = !order.midtransReference.startsWith('DEV-');
     if (isLiveMidtransOrder && !options?.forceAdminOverride) {
       try {
         const idToken = await firebaseUser.getIdToken();
@@ -1675,7 +1675,7 @@ export default function App() {
         actor: 'Pembayaran Midtrans',
         action: autoSuccess ? 'WEBHOOK_PAID_AND_SENT' : 'WEBHOOK_PAID_QUEUED',
         target: orderId,
-        detail: `Pembayaran ${order.tripayReference} terkonfirmasi.`,
+        detail: `Pembayaran ${order.midtransReference} terkonfirmasi.`,
       });
 
       const buyer = users.find((u) => u.id === order.userId);
@@ -2346,7 +2346,7 @@ export default function App() {
           onQuickPasswordReset={handlePasswordReset}
           onResendVerification={handleResendVerification}
           onCheckVerification={handleCheckVerification}
-          onSimulateTripayWebhook={(id, opts) => handleSimulateTripayWebhook(id, opts)}
+          onSimulateMidtransWebhook={(id, opts) => handleSimulateMidtransWebhook(id, opts)}
           onSubmitComplaint={(id, reason) => void handleSubmitComplaint(id, reason)}
           onNavigate={handleNavigate}
           onLogout={() => void handleLogout()}
@@ -2379,7 +2379,7 @@ export default function App() {
           auditLogs={auditLogs}
           isDark={isDark}
           onToggleDarkMode={handleToggleDarkMode}
-          onSimulateWebhook={(id) => void handleSimulateTripayWebhook(id, { forceAdminOverride: true })}
+          onSimulateWebhook={(id) => void handleSimulateMidtransWebhook(id, { forceAdminOverride: true })}
           onCompleteDelivery={(id) => void handleCompleteDelivery(id)}
           onRetryDelivery={(id) => void handleRetryDelivery(id)}
           onRefundOrder={(id) => void handleRefundOrder(id)}

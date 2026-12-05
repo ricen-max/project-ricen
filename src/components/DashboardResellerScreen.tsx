@@ -21,7 +21,7 @@ import type {
   RobloxUsernameCheck,
   RobuxOrder,
   RobuxPackage,
-  TripayChannel,
+  PaymentChannel,
   UserAccount,
   WalletMutation,
 } from '../types/ricen';
@@ -41,7 +41,7 @@ interface DashboardResellerScreenProps {
     robloxCheck: RobloxUsernameCheck;
     deliveryMethod: DeliveryMethodType;
     gamepassCheck?: GamepassCheckResult;
-    paymentChannel: TripayChannel;
+    paymentChannel: PaymentChannel;
   }) => Promise<{ ok: boolean; error?: string; order?: RobuxOrder }>;
   onDepositSaldo: (amount: number, channel: string) => void;
   onNavigate: (screen: ActiveScreen) => void;
@@ -68,7 +68,7 @@ export function DashboardResellerScreen({
   // Deposit modal state
   const [depositOpen, setDepositOpen] = useState(false);
   const [depositAmount, setDepositAmount] = useState(500000);
-  const [depositChannel, setDepositChannel] = useState('Tripay BCA Virtual Account');
+  const [depositChannel, setDepositChannel] = useState('Midtrans BCA Virtual Account');
 
   // Order dengan Saldo state
   const availablePackages = packages.filter((p) => p.available);
@@ -686,7 +686,7 @@ export function DashboardResellerScreen({
                 Order Robux Instan dengan Saldo Dompet
               </h2>
               <p className="font-body text-body-md text-light-on-surface-variant mb-gutter-lg">
-                Tanpa checkout manual Tripay. Saldo langsung terpotong sesuai harga level {level} &amp; metode kirim, serta komisi otomatis tercatat.
+                Tanpa checkout manual Midtrans. Saldo langsung terpotong sesuai harga level {level} &amp; metode kirim, serta komisi otomatis tercatat.
               </p>
 
               {orderFeedback && (
@@ -1315,16 +1315,16 @@ export function DashboardResellerScreen({
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md text-light-on-surface">Saluran Tripay</span>
+                <span className="font-label text-label-md text-light-on-surface">Saluran Pembayaran Midtrans</span>
                 <select
                   value={depositChannel}
                   onChange={(e) => setDepositChannel(e.target.value)}
                   className="w-full min-h-10 px-3 py-2 rounded-md border border-light-outline-variant text-body-md focus:border-light-primary focus:outline-none"
                 >
-                  <option value="Tripay BCA Virtual Account">Tripay BCA Virtual Account</option>
-                  <option value="Tripay BRI Virtual Account">Tripay BRI Virtual Account</option>
-                  <option value="Tripay Mandiri Virtual Account">Tripay Mandiri Virtual Account</option>
-                  <option value="Tripay QRIS">Tripay QRIS</option>
+                  <option value="Midtrans BCA Virtual Account">Midtrans BCA Virtual Account</option>
+                  <option value="Midtrans BRI Virtual Account">Midtrans BRI Virtual Account</option>
+                  <option value="Midtrans Mandiri Virtual Account">Midtrans Mandiri Virtual Account</option>
+                  <option value="Midtrans QRIS">Midtrans QRIS</option>
                 </select>
               </label>
 

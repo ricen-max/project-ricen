@@ -213,7 +213,7 @@
     },
     "RobuxOrder": {
       "title": "RobuxOrder",
-      "description": "Pesanan top-up Robux melalui Tripay atau Saldo Dompet Reseller.",
+      "description": "Pesanan top-up Robux melalui Midtrans atau Saldo Dompet Reseller.",
       "type": "object",
       "properties": {
         "id": {
@@ -285,19 +285,19 @@
           "type": "string",
           "enum": ["QRIS", "BCA Virtual Account", "BRI Virtual Account", "Mandiri Virtual Account", "Saldo Dompet"]
         },
-        "tripayReference": {
+        "midtransReference": {
           "type": "string",
           "maxLength": 64
         },
-        "tripayPayCode": {
+        "midtransPayCode": {
           "type": "string",
           "maxLength": 64
         },
-        "tripayQrUrl": {
+        "midtransQrUrl": {
           "type": "string",
           "maxLength": 500
         },
-        "tripayCheckoutUrl": {
+        "midtransCheckoutUrl": {
           "type": "string",
           "maxLength": 500
         },
@@ -359,8 +359,8 @@
         "robuxAmount",
         "deliveryMethod",
         "paymentChannel",
-        "tripayReference",
-        "tripayPayCode",
+        "midtransReference",
+        "midtransPayCode",
         "discountAmount",
         "subtotalPrice",
         "totalPaid",

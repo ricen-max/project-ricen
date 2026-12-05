@@ -12,8 +12,7 @@ import {
   createMidtransTransaction,
   verifyAndRecordMidtransWebhook,
 } from './lib/midtrans.ts';
-import { createTripayTransaction, verifyTripayWebhookSignature } from './lib/tripay.ts';
-import type { TripayChannel } from './src/types/ricen.ts';
+import type { PaymentChannel } from './src/types/ricen.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,7 +21,7 @@ interface RequestWithRawBody extends Request {
   rawBody?: Buffer;
 }
 
-const VALID_TRIPAY_CHANNELS: TripayChannel[] = [
+const VALID_PAYMENT_CHANNELS: PaymentChannel[] = [
   'QRIS',
   'BCA Virtual Account',
   'BRI Virtual Account',
@@ -84,7 +83,7 @@ async function startServer() {
 
     const body = (req.body ?? {}) as Record<string, unknown>;
     const orderId = typeof body.orderId === 'string' ? body.orderId.trim() : '';
-    const channel = body.channel as TripayChannel;
+    const channel = body.channel as PaymentChannel;
     const amount = Number(body.amount);
     const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : 'Pelanggan';
     const customerEmail =
@@ -96,7 +95,7 @@ async function startServer() {
       res.status(400).json({ ok: false, error: 'ID Order tidak valid.' });
       return;
     }
-    if (!VALID_TRIPAY_CHANNELS.includes(channel)) {
+    if (!VALID_PAYMENT_CHANNELS.includes(channel)) {
       res.status(400).json({ ok: false, error: 'Kanal pembayaran tidak dikenali.' });
       return;
     }
@@ -150,76 +149,6 @@ async function startServer() {
       order_id: verified.event.orderId,
       transaction_status: verified.event.transactionStatus,
     });
-  });
-
-  app.post('/api/tripay/create', async (req, res) => {
-    const authCheck = await verifyFirebaseBearerToken(req.headers.authorization);
-    if (!authCheck.ok) {
-      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
-      return;
-    }
-
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const orderId = typeof body.orderId === 'string' ? body.orderId.trim() : '';
-    const channel = body.channel as TripayChannel;
-    const amount = Number(body.amount);
-    const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : 'Pelanggan';
-    const customerEmail =
-      authCheck.user.email || (typeof body.customerEmail === 'string' ? body.customerEmail.trim() : '');
-    const customerPhone = typeof body.customerPhone === 'string' ? body.customerPhone.trim() : undefined;
-    const itemName = typeof body.itemName === 'string' ? body.itemName.trim() : 'Top-Up Robux';
-
-    if (!orderId || !/^[a-zA-Z0-9_-]{3,64}$/.test(orderId)) {
-      res.status(400).json({ ok: false, error: 'ID Order tidak valid.' });
-      return;
-    }
-    if (!VALID_TRIPAY_CHANNELS.includes(channel)) {
-      res.status(400).json({ ok: false, error: 'Kanal pembayaran tidak dikenali.' });
-      return;
-    }
-    if (!Number.isFinite(amount) || amount < 0 || amount > 500000000) {
-      res.status(400).json({ ok: false, error: 'Nominal pembayaran tidak valid.' });
-      return;
-    }
-
-    const result = await createTripayTransaction({
-      orderId,
-      amount,
-      channel,
-      customerName,
-      customerEmail,
-      customerPhone,
-      itemName,
-    });
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(result.ok ? 200 : 502).json(result);
-  });
-
-  app.post('/api/tripay/webhook', (req, res) => {
-    const rawReq = req as RequestWithRawBody;
-    const rawBuf = rawReq.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}), 'utf8');
-    const signature = req.headers['x-callback-signature'];
-
-    if (!verifyTripayWebhookSignature(rawBuf, signature)) {
-      res.status(403).json({ success: false, message: 'Signature webhook Tripay tidak valid.' });
-      return;
-    }
-
-    const callbackEvent = req.headers['x-callback-event'];
-    if (callbackEvent && callbackEvent !== 'payment_status') {
-      res.status(400).json({ success: false, message: 'Event callback tidak didukung.' });
-      return;
-    }
-
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const merchantRef = typeof body.merchant_ref === 'string' ? body.merchant_ref : '';
-    const status = typeof body.status === 'string' ? body.status.toUpperCase() : '';
-    if (!merchantRef || !status) {
-      res.status(400).json({ success: false, message: 'Data merchant_ref dan status wajib ada.' });
-      return;
-    }
-
-    res.status(200).json({ success: true, merchant_ref: merchantRef, status });
   });
 
   app.post('/api/notifications/send', async (req, res) => {

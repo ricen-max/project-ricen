@@ -146,7 +146,7 @@ service cloud.firestore {
           'id', 'createdAt', 'expiresAt', 'userId', 'userName', 'userRole',
           'robloxUsername', 'robloxUserId', 'robloxDisplayName', 'packageId',
           'packageName', 'robuxAmount', 'deliveryMethod', 'paymentChannel',
-          'tripayReference', 'tripayPayCode', 'discountAmount', 'subtotalPrice',
+          'midtransReference', 'midtransPayCode', 'discountAmount', 'subtotalPrice',
           'totalPaid', 'resellerCommission', 'status', 'deliveryQueueAttempts',
           'maxAttempts', 'deliveryNote'
         ]) &&
@@ -154,7 +154,7 @@ service cloud.firestore {
           'id', 'createdAt', 'updatedAt', 'createdAtLabel', 'expiresAt', 'userId', 'userName', 'userRole',
           'robloxUsername', 'robloxUserId', 'robloxDisplayName', 'packageId',
           'packageName', 'robuxAmount', 'deliveryMethod', 'gamepassCheck', 'paymentChannel',
-          'tripayReference', 'tripayPayCode', 'tripayQrUrl', 'tripayCheckoutUrl', 'buyerContact',
+          'midtransReference', 'midtransPayCode', 'midtransQrUrl', 'midtransCheckoutUrl', 'buyerContact',
           'voucherCode', 'discountAmount', 'subtotalPrice',
           'totalPaid', 'resellerCommission', 'status', 'deliveryQueueAttempts',
           'maxAttempts', 'sourceGroupId', 'deliveryNote', 'complaint'
@@ -176,10 +176,10 @@ service cloud.firestore {
         data.deliveryMethod in ['payout_komunitas', 'gamepass', 'via_username'] &&
         (!('gamepassCheck' in data) || isValidGamepassCheck(data.gamepassCheck)) &&
         data.paymentChannel in ['QRIS', 'BCA Virtual Account', 'BRI Virtual Account', 'Mandiri Virtual Account', 'Saldo Dompet'] &&
-        data.tripayReference is string && data.tripayReference.size() <= 64 &&
-        data.tripayPayCode is string && data.tripayPayCode.size() <= 64 &&
-        (!('tripayQrUrl' in data) || (data.tripayQrUrl is string && data.tripayQrUrl.size() <= 500)) &&
-        (!('tripayCheckoutUrl' in data) || (data.tripayCheckoutUrl is string && data.tripayCheckoutUrl.size() <= 500)) &&
+        data.midtransReference is string && data.midtransReference.size() <= 64 &&
+        data.midtransPayCode is string && data.midtransPayCode.size() <= 64 &&
+        (!('midtransQrUrl' in data) || (data.midtransQrUrl is string && data.midtransQrUrl.size() <= 500)) &&
+        (!('midtransCheckoutUrl' in data) || (data.midtransCheckoutUrl is string && data.midtransCheckoutUrl.size() <= 500)) &&
         (!('buyerContact' in data) || (data.buyerContact is string && data.buyerContact.size() <= 64)) &&
         (!('voucherCode' in data) || (data.voucherCode is string && data.voucherCode.size() <= 32)) &&
         data.discountAmount is number && data.discountAmount >= 0 &&
@@ -386,7 +386,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           (
-            // Action 1: Simulate Tripay Webhook (only allowed from 'pending')
+            // Action 1: Simulate / Verify Midtrans Webhook (only allowed from 'pending')
             (
               existing().status == 'pending' &&
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryQueueAttempts', 'sourceGroupId', 'deliveryNote', 'updatedAt']) &&

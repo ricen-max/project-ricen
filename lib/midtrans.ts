@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
-import type { TripayChannel } from '../src/types/ricen.ts';
+import type { PaymentChannel } from '../src/types/ricen.ts';
 
 export interface MidtransCreateRequestPayload {
   orderId: string;
   amount: number;
-  channel: TripayChannel;
+  channel: PaymentChannel;
   customerName: string;
   customerEmail: string;
   customerPhone?: string;
